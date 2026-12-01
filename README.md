@@ -189,3 +189,20 @@ Set `IPX_OLLAMA_VENDOR_ROOT` to the desktop `vendor/electron-ollama` directory t
 rate the identical bundled build. Otherwise the CLI inspects its actual standalone
 Ollama installation. Native collection and malformed HTTP cases run in differential
 CI on Windows, Linux and macOS.
+
+
+### Workspace model aliases (P2G)
+
+Create a stable cloud model ID and retarget it without updating your application. Commands use the active personal or organization workspace and require a signed-in session.
+
+```bash
+ipx p2g alias create production lightning
+ipx p2g alias list
+ipx p2g alias show production
+ipx p2g alias update production lightning
+ipx p2g text "Hello" --model alias/production
+ipx --org acme --json p2g alias list
+ipx --yes p2g alias delete production
+```
+
+The same management commands are available under `ipx model alias`. Alias resolution happens on the server, and the actual model's permissions and pricing apply. This feature requires a backend supporting workspace aliases.

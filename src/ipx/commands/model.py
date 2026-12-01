@@ -227,6 +227,10 @@ def import_hf(app: App, repo: str) -> None:
     _pull_one(app, client(app), ref)
 
 
+from ipx.commands.model_aliases import group as workspace_aliases
+
+group.add_command(workspace_aliases)
+
 _alias = _copy.copy(group)
 _alias.name = "models"
 _alias.hidden = True
