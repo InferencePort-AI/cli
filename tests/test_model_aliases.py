@@ -1,7 +1,10 @@
 import json
+
 import pytest
 from conftest import sign_in
+
 from ipx.errors import ApiError
+
 
 def test_workspace_alias_crud(ipx):
     sign_in(ipx)

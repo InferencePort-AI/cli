@@ -13,6 +13,7 @@ from rich.text import Text
 from ipx import policy, ui
 from ipx.app import App, pass_app
 from ipx.clickx import IpxGroup
+from ipx.commands.model_aliases import group as workspace_aliases
 from ipx.local import Ollama
 
 
@@ -226,8 +227,6 @@ def import_hf(app: App, repo: str) -> None:
     ref = repo if repo.startswith("hf.co/") else f"hf.co/{repo}"
     _pull_one(app, client(app), ref)
 
-
-from ipx.commands.model_aliases import group as workspace_aliases
 
 group.add_command(workspace_aliases)
 
