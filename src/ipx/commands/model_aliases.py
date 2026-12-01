@@ -1,5 +1,5 @@
 """Manage cloud workspace aliases (not local Ollama aliases)."""
-import re
+from urllib.parse import urlencode
 
 import click
 
@@ -10,10 +10,11 @@ from ipx.clickx import IpxGroup
 PATH = "/v1/model-aliases"
 
 def alias_path(name):
-    name = name.removeprefix("alias/")
-    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", name):
-        raise click.BadParameter("Use 1–64 lowercase letters, digits, hyphens or underscores, starting with a letter")
-    return PATH + "/" + name
+    if name.lower().startswith(("agent/", "hf/")):
+        raise click.BadParameter("Model IDs starting with agent/ or hf/ are reserved")
+    if not name or len(name) > 200 or name != name.strip() or any(ord(c) < 32 or ord(c) == 127 for c in name):
+        raise click.BadParameter("Enter a nonempty model ID of at most 200 characters without surrounding whitespace or control characters")
+    return PATH + "/item?" + urlencode({"name": name})
 
 def render_one(data):
     ui.console.print(ui.kv_panel("Workspace model alias", [("Model ID", data.get("model")), ("Target", data.get("target_model"))]))

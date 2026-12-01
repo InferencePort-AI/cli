@@ -200,9 +200,9 @@ ipx p2g alias create production lightning
 ipx p2g alias list
 ipx p2g alias show production
 ipx p2g alias update production lightning
-ipx p2g text "Hello" --model alias/production
+ipx p2g text "Hello" --model production
 ipx --org acme --json p2g alias list
 ipx --yes p2g alias delete production
 ```
 
-The same management commands are available under `ipx model alias`. Alias resolution happens on the server, and the actual model's permissions and pricing apply. This feature requires a backend supporting workspace aliases.
+The same management commands are available under `ipx model alias`. No prefix is required; existing public model IDs and aliases, plus agent/ and hf/ namespaces, are reserved. Alias resolution happens on the server, and the actual model's permissions and pricing apply. This feature requires a backend supporting workspace aliases.
