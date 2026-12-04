@@ -393,6 +393,8 @@ def _isnum(v: Any) -> bool:
 
 
 def _add_p2g_extras(group: click.Group) -> None:
+    from ipx.commands.model_aliases import group as workspace_aliases
+    group.add_command(workspace_aliases)
     @group.command("prices", short_help="Compare model prices across modalities",
                    examples=["ipx p2g prices", "ipx p2g prices --type image --sort price", "ipx p2g prices --free",
                              "ipx p2g prices -s gemini --json"])
