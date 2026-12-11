@@ -120,10 +120,18 @@ ipx spark delete "$BOX_ID"
 ```
 
 Set `BOX_ID` to the deployment UUID returned by `create`, and check `get` for
-readiness before inference. Choose a supported size with `--vcpus` and `--ram-gib`,
+readiness before inference, or add `--wait` to creation (optionally set `--wait-timeout`). Choose a supported size with `--vcpus` and `--ram-gib`,
 and use `--keep-alive` to set the warm period in seconds. Check `capabilities` for
-rates and allowances. Build and hosting fees may apply, and active compute is
-billed separately. Use global `--yes` to confirm creation or deletion in scripts.
+rates and allowances. Currently each workspace includes 20 new builds per UTC day
+and 10 hosted deployments; additional builds and additional deployment-months
+are $0.05 each. Cached build reuse does not consume a build allowance. Active
+compute is billed separately; eligible promotional credits may cover charges.
+The server is authoritative for pricing and supported configurations. Use global `--yes` to confirm creation or deletion in scripts.
+
+Creation requires a server advertising safe creation retries. Save the creation
+key printed to stderr; if the response is lost, repeat the same command with
+`--idempotency-key UUID`. Do not use a new key for an uncertain request.
+Sparkbox traffic requires HTTPS except for local loopback development.
 
 Management uses an account session. Use `--org <slug>` for an organization or
 `--personal` to override a saved organization. Inference also accepts scoped API

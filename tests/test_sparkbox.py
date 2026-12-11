@@ -4,7 +4,7 @@ import pytest
 from conftest import sign_in
 
 from ipx.config import Config
-from ipx.errors import IpxError
+from ipx.errors import ApiError, IpxError
 
 BASE = "/v1/sparkboxes"
 ORG = "/v1/orgs/acme/sparkboxes"
@@ -35,6 +35,7 @@ def test_compatibility_and_create_send_the_same_ipxml_spec(ipx, tmp_path):
     options = (MODEL, "--runtime", "ipxml", "--recipe", str(recipe), "--artifact", "model.onnx",
                "--artifact", "tokenizer.json", "--vcpus", "4", "--ram-gib", "8", "--keep-alive", "0")
     ipx.fake.route("POST", f"{ORG}/compatibility", body={"compatible": True})
+    ipx.fake.route("GET", f"{ORG}/capabilities", body={"create_idempotency": True})
     ipx.fake.route("POST", ORG, body={"id": BOX_ID, "phase": "queued"})
     ipx.fake.route("DELETE", f"{ORG}/{BOX_ID}", body={"id": BOX_ID, "deletion_requested": True})
 
@@ -43,7 +44,8 @@ def test_compatibility_and_create_send_the_same_ipxml_spec(ipx, tmp_path):
         ipx("-O", "acme", "spark", "create", *options)
     assert len(ipx.fake.calls) == 1
     result = ipx("-O", "acme", "--yes", "--json", "spark", "create", *options)
-    assert json.loads(result.output) == {"id": BOX_ID, "phase": "queued"}
+    assert json.loads(result.stdout) == {"id": BOX_ID, "phase": "queued"}
+    assert ipx.fake.last(ORG)["headers"]["idempotency-key"] in result.stderr
     assert ipx.fake.last(ORG)["json"] == ipx.fake.last(f"{ORG}/compatibility")["json"] == {
         "model_id": MODEL, "runtime": "ipxml", "vcpus": 4, "ram_gib": 8, "keep_alive_seconds": 0,
         "recipe_source": "recipe_version: 1\n", "recipe_format": "yaml", "recipe_files": ["model.onnx", "tokenizer.json"],
@@ -51,7 +53,7 @@ def test_compatibility_and_create_send_the_same_ipxml_spec(ipx, tmp_path):
 
     with pytest.raises(IpxError, match="Needs confirmation"):
         ipx("-O", "acme", "spark", "delete", BOX_ID)
-    assert len(ipx.fake.calls) == 2
+    assert len(ipx.fake.calls) == 3
     result = ipx("-O", "acme", "--yes", "--json", "spark", "delete", BOX_ID)
     assert json.loads(result.output)["deletion_requested"] is True
     assert ipx.fake.last(f"{ORG}/{BOX_ID}")["method"] == "DELETE"
@@ -97,3 +99,77 @@ def test_invalid_input_is_rejected_before_api_calls(ipx, args):
     sign_in(ipx)
     assert ipx("spark", *args).exit_code == 2
     assert not ipx.fake.calls
+
+@pytest.mark.parametrize("args", [
+    ("capabilities",), ("compatibility", MODEL), ("list",),
+    ("get", BOX_ID), ("create", MODEL), ("delete", BOX_ID),
+])
+def test_management_requires_session(ipx, args):
+    with pytest.raises(IpxError, match="signed-in session"):
+        ipx("--yes", "spark", *args, env={"IPX_API_KEY": "ipa_live_test"})
+    assert not ipx.fake.calls
+
+
+@pytest.mark.parametrize("args", [
+    ("capabilities",), ("compatibility", MODEL), ("list",), ("get", BOX_ID),
+    ("create", MODEL), ("delete", BOX_ID), ("chat", BOX_ID, "hi"),
+    ("embed", BOX_ID, "hi"), ("predict", BOX_ID, "-d", "{}"),
+])
+def test_insecure_remote_transport_rejected(ipx, args):
+    sign_in(ipx)
+    with pytest.raises(IpxError, match="require HTTPS"):
+        ipx("--base-url", "http://example.invalid", "--yes", "spark", *args)
+    assert not ipx.fake.calls
+
+
+@pytest.mark.parametrize("payload", ['{"x":NaN}', '{"x":Infinity}', '{"x":-Infinity}', '{"x":1,"x":2}'])
+def test_strict_prediction_json(ipx, payload):
+    sign_in(ipx)
+    assert ipx("spark", "predict", BOX_ID, "-d", payload).exit_code == 2
+    assert not ipx.fake.calls
+
+
+def test_chat_strips_terminal_control_characters(ipx):
+    sign_in(ipx)
+    ipx.fake.route("POST", "/v1/chat/completions",
+                   body={"choices": [{"message": {"content": "hello\x1b[31m\x07\x9bworld"}}]})
+    assert ipx("spark", "chat", BOX_ID, "hi").output == "hello[31mworld\n"
+
+
+def test_create_wait_and_reusable_key(ipx, monkeypatch):
+    sign_in(ipx)
+    monkeypatch.setattr("ipx.commands.sparkbox.time.sleep", lambda _: None)
+    ipx.fake.route("GET", f"{BASE}/capabilities", body={"create_idempotency": True})
+    ipx.fake.route("POST", BASE, body={"id": BOX_ID, "phase": "queued", "ready": False})
+    ipx.fake.route("GET", f"{BASE}/{BOX_ID}", body={"id": BOX_ID, "phase": "ready", "ready": True})
+    key = "d148b4a8-257f-481b-b829-f6560fd3bc41"
+    for _ in range(2):
+        result = ipx("--yes", "--json", "spark", "create", MODEL, "--wait", "--idempotency-key", key)
+        assert json.loads(result.stdout)["ready"] is True
+        assert ipx.fake.last(BASE)["headers"]["idempotency-key"] == key
+
+
+def test_create_requires_idempotency_support(ipx):
+    sign_in(ipx)
+    ipx.fake.route("GET", f"{BASE}/capabilities", body={})
+    with pytest.raises(IpxError, match="safe creation retries"):
+        ipx("--yes", "spark", "create", MODEL)
+    assert len(ipx.fake.calls) == 1
+
+
+def test_wait_fails_on_terminal_phase(ipx):
+    sign_in(ipx)
+    ipx.fake.route("GET", f"{BASE}/capabilities", body={"create_idempotency": True})
+    ipx.fake.route("POST", BASE, body={"id": BOX_ID, "phase": "failed", "ready": False})
+    with pytest.raises(IpxError, match="cannot become ready") as exc:
+        ipx("--yes", "spark", "create", MODEL, "--wait")
+    assert BOX_ID in exc.value.hint
+
+
+@pytest.mark.parametrize("status", [401, 402, 404, 409, 429, 503])
+def test_inference_errors_are_not_retried(ipx, status):
+    ipx.fake.route("POST", "/v1/chat/completions", status=status, body={"detail": "Unavailable"})
+    with pytest.raises(ApiError) as exc:
+        ipx("spark", "chat", BOX_ID, "hi", env={"IPX_API_KEY": "ipa_live_test"})
+    assert exc.value.status == status
+    assert len(ipx.fake.calls) == 1
