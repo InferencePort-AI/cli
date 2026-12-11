@@ -1,9 +1,9 @@
-import re
 """Manage Sparkbox deployments and run inference in the active workspace."""
 
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 from typing import BinaryIO, Optional
