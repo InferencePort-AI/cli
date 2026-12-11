@@ -135,9 +135,17 @@ def ipx(home, fake, ollama, monkeypatch):
     cfg.set("supabase", {"url": fake.url + "/sb", "publishableKey": "pk_test"})
     runner = CliRunner()
 
-    def run(*args: str, input: str = None, env: Dict[str, str] = None):
+    def run(*args: str, input: str = None, env: Dict[str, str] = None, separate_stderr: bool = False):
         ui.STATE.update(json=False, quiet=False, yes=False)
-        return runner.invoke(root, list(args), input=input, env=env, catch_exceptions=False, prog_name="ipx")
+        active_runner = runner
+        if separate_stderr:
+            # Click 8.1 (Python 3.9) mixes streams by default; later versions
+            # capture stdout and stderr separately without a constructor flag.
+            try:
+                active_runner = CliRunner(mix_stderr=False)
+            except TypeError:
+                active_runner = CliRunner()
+        return active_runner.invoke(root, list(args), input=input, env=env, catch_exceptions=False, prog_name="ipx")
 
     run.fake, run.ollama, run.home = fake, ollama, home
     return run
