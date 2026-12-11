@@ -177,8 +177,9 @@ def test_inference_errors_are_not_retried(ipx, status):
 
 
 def test_library_override_versions():
-    from ipx.commands.sparkbox import _spec
     import click
+
+    from ipx.commands.sparkbox import _spec
     payload = _spec(MODEL, "sentence-transformers", 2, 4, 15, None, (), ("torch==2.8.0+cpu","transformers==5.0.0rc1"))
     assert payload["library_versions"] == {"torch":"2.8.0+cpu","transformers":"5.0.0rc1"}
     with pytest.raises(click.BadParameter):
