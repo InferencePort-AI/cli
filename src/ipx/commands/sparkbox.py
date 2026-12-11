@@ -168,12 +168,34 @@ def group() -> None:
     """
 
 
+def _render_capabilities(result: dict) -> None:
+    billing = [
+        ("Included deployments", result.get("included_deployments")),
+        ("Additional deployment / month (USD)", result.get("additional_deployment_monthly_usd")),
+        ("Included builds / day", result.get("free_builds_per_day")),
+        ("Build allowance resets", result.get("build_allowance_reset")),
+        ("Additional build (USD)", result.get("additional_build_usd")),
+        ("Paused compute / second (USD)", result.get("paused_compute_usd_per_second")),
+        ("Promotional compute credits", result.get("promotional_compute_credits")),
+        ("Pricing status", result.get("pricing_status")),
+    ]
+    ui.console.print(ui.kv_panel("Sparkbox billing", [(k, _literal(v)) for k, v in billing if v is not None]))
+    sizes = result.get("sizes") or []
+    if sizes:
+        ui.console.print(ui.make_table(["vCPUs", "RAM (GiB)", "USD / second", "USD / hour"], [
+            tuple(_literal(size.get(k)) for k in ("vcpus", "ram_gib", "usd_per_second", "usd_per_hour"))
+            for size in sizes
+        ], title="Active compute rates"))
+    ui.console.print_json(json.dumps({k: v for k, v in result.items() if k != "sizes"}, ensure_ascii=True))
+
+
 @group.command("capabilities")
 @pass_app
 def capabilities(app: App) -> None:
     """Show workspace availability, runtimes, sizes and rates."""
     app.require_jwt("Sparkbox capabilities")
-    _show_json(app, _api(app).get(f"{_management_path(app)}/capabilities", org=False, same_origin_redirects=True))
+    _out(app, _api(app).get(f"{_management_path(app)}/capabilities", org=False, same_origin_redirects=True),
+         _render_capabilities)
 
 
 @group.command("compatibility")

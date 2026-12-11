@@ -31,7 +31,7 @@ def test_management_resolves_workspace_and_preserves_response(ipx):
 def test_compatibility_and_create_send_the_same_ipxml_spec(ipx, tmp_path):
     sign_in(ipx)
     recipe = tmp_path / "model.yaml"
-    recipe.write_text("recipe_version: 1\n", encoding="utf-8")
+    recipe.write_bytes(b"recipe_version: 1\n")
     options = (MODEL, "--runtime", "ipxml", "--recipe", str(recipe), "--artifact", "model.onnx",
                "--artifact", "tokenizer.json", "--vcpus", "4", "--ram-gib", "8", "--keep-alive", "0")
     ipx.fake.route("POST", f"{ORG}/compatibility", body={"compatible": True})
@@ -43,7 +43,7 @@ def test_compatibility_and_create_send_the_same_ipxml_spec(ipx, tmp_path):
     with pytest.raises(IpxError, match="Needs confirmation"):
         ipx("-O", "acme", "spark", "create", *options)
     assert len(ipx.fake.calls) == 1
-    result = ipx("-O", "acme", "--yes", "--json", "spark", "create", *options)
+    result = ipx("-O", "acme", "--yes", "--json", "spark", "create", *options, separate_stderr=True)
     assert json.loads(result.stdout) == {"id": BOX_ID, "phase": "queued"}
     assert ipx.fake.last(ORG)["headers"]["idempotency-key"] in result.stderr
     assert ipx.fake.last(ORG)["json"] == ipx.fake.last(f"{ORG}/compatibility")["json"] == {
@@ -144,7 +144,8 @@ def test_create_wait_and_reusable_key(ipx, monkeypatch):
     ipx.fake.route("GET", f"{BASE}/{BOX_ID}", body={"id": BOX_ID, "phase": "ready", "ready": True})
     key = "d148b4a8-257f-481b-b829-f6560fd3bc41"
     for _ in range(2):
-        result = ipx("--yes", "--json", "spark", "create", MODEL, "--wait", "--idempotency-key", key)
+        result = ipx("--yes", "--json", "spark", "create", MODEL, "--wait", "--idempotency-key", key,
+                     separate_stderr=True)
         assert json.loads(result.stdout)["ready"] is True
         assert ipx.fake.last(BASE)["headers"]["idempotency-key"] == key
 
