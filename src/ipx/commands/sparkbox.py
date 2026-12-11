@@ -146,8 +146,8 @@ def _spec(model: str, runtime: str, vcpus: int, ram_gib: int, keep_alive_seconds
         versions = {}
         for item in libraries:
             name, sep, version = item.partition("==")
-            if not sep or name not in allowed or name in versions or not re.fullmatch(r"[0-9]{1,4}(?:\.[0-9]{1,4}){1,3}", version):
-                raise click.BadParameter("expected a unique supported package==numeric.release", param_hint="--library")
+            if not sep or name not in allowed or name in versions or len(version)>64 or not re.fullmatch(r"[0-9]{1,4}(?:\.[0-9]{1,4}){0,3}(?:(?:a|b|rc)[0-9]{1,5})?(?:\.post[0-9]{1,5})?(?:\.dev[0-9]{1,5})?(?:\+[a-z0-9]+(?:[._-][a-z0-9]+)*)?", version, re.ASCII | re.IGNORECASE):
+                raise click.BadParameter("expected a unique supported package==exact.version", param_hint="--library")
             versions[name] = version
         spec["library_versions"] = versions
     if runtime != "ipxml":
