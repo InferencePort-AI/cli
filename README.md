@@ -75,6 +75,7 @@ Every command has `--help`, and every command accepts the global `--json` flag f
 | `ipx org` | members, invitations, teams, API keys, billing, usage, audit, domains, SSO, policy, desktop policy |
 | `ipx p2g` | credit-billed: `chat`, `text`, `image`, `video`, `audio …`, `3d`, `embed`, `realtime chat`/`transcribe`, `models`, `balance`, `ledger`, `keys`, `deploy` |
 | `ipx featherless` | `models`, `status`, `list`, `get`, `deploy`, `cancel`, `restore`, `terminate`, `usage` — personal deployments, or the organization's with an org context |
+| `ipx spark` | `capabilities`, `compatibility`, `list`, `get`, `create`, `delete`, `chat`, `embed`, `predict` for managed CPU inference |
 | `ipx agent` | `list`, `registry`, `get`, `create`, `update`, `delete`, `chat`, `ask`, `profile`, `settings`, `invite …`, `members …` |
 | `ipx mcp council` | `tiers`, `models`, `reason`, `tools`, `test`, `connect <client>` — the hosted Council of LLMs MCP server |
 | `ipx gen` | subscription-billed (Lightning): `chat`, `text`, `image`, `video`, `audio …`, `models`, `plan` |
@@ -102,6 +103,41 @@ the release binary), `.github/workflows` (CI and the multi-platform release pipe
 ## License
 
 Apache-2.0 — © 2026 InferencePort LLC. InferencePort AI™ is a Common-Law trademark of InferencePort LLC.
+
+## Sparkboxes
+
+Use `ipx spark` or its alias `ipx sparkbox`.
+
+```sh
+ipx auth login
+ipx spark capabilities
+ipx spark compatibility BAAI/bge-small-en-v1.5
+ipx spark create BAAI/bge-small-en-v1.5
+ipx spark list
+ipx spark get "$BOX_ID"
+ipx --json sparkbox embed "$BOX_ID" "A document to index"
+ipx spark delete "$BOX_ID"
+```
+
+Set `BOX_ID` to the deployment UUID returned by `create`, and check `get` for
+readiness before inference. Choose a supported size with `--vcpus` and `--ram-gib`,
+and use `--keep-alive` to set the warm period in seconds. Check `capabilities` for
+rates and allowances. Build and hosting fees may apply, and active compute is
+billed separately. Use global `--yes` to confirm creation or deletion in scripts.
+
+Management uses an account session. Use `--org <slug>` for an organization or
+`--personal` to override a saved organization. Inference also accepts scoped API
+keys. The deployment's pipeline determines which inference command to use.
+
+```sh
+ipx spark chat "$CHAT_BOX_ID" "Explain embeddings in one sentence."
+ipx spark predict "$PREDICT_BOX_ID" --data @input.json
+cat input.json | ipx --json sparkbox predict "$PREDICT_BOX_ID" --data @-
+ipx spark create owner/model --runtime ipxml --recipe model.yaml --artifact model.onnx
+```
+
+For IPXml, repeat `--artifact` for each required file in the Hugging Face model
+repository. Use `predict` with the named JSON inputs defined by the recipe.
 
 ## Embeddings and realtime
 
