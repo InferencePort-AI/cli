@@ -93,7 +93,7 @@ def test_inference_accepts_scoped_keys_and_sends_supported_payloads(ipx):
     ("predict", BOX_ID, "-d", "[]"),
     ("predict", BOX_ID, "-d", "@missing.json"),
     ("predict", "invalid", "-d", "{}"),
-    ("compatibility", MODEL, "--runtime", "ipxml"),
+    ("compatibility", MODEL, "--runtime", "ipxml", "--artifact", "model.onnx"),
 ])
 def test_invalid_input_is_rejected_before_api_calls(ipx, args):
     sign_in(ipx)
@@ -193,3 +193,31 @@ def test_extra_python_dependencies():
 
     result = _spec(MODEL, "sentence-transformers", 2, 4, 15, None, (), dependencies=("pillow>=10", "einops"))
     assert result["extra_dependencies"] == ["pillow>=10", "einops"]
+
+
+def test_custom_model_code_opt_in():
+    from ipx.commands.sparkbox import _spec
+
+    assert _spec(MODEL, "transformers", 2, 4, 15, None, (), trust_remote_code=True)["trust_remote_code"] is True
+    assert "trust_remote_code" not in _spec(MODEL, "transformers", 2, 4, 15, None, ())
+
+
+def test_automatic_ipxml_without_uploaded_recipe():
+    from ipx.commands.sparkbox import _spec
+
+    spec = _spec(MODEL, "ipxml", 2, 4, 15, None, ())
+    assert spec["runtime"] == "ipxml"
+    assert "recipe_source" not in spec
+
+
+@pytest.mark.parametrize("args,feature", [
+    (("--trust-remote-code",), "custom model code"),
+    (("--dependency", "einops"), "extra Python dependencies"),
+    (("--runtime", "ipxml"), "automatic IPXml"),
+])
+def test_optional_compatibility_checks_server_capabilities(ipx, args, feature):
+    sign_in(ipx)
+    ipx.fake.route("GET", f"{BASE}/capabilities", body={})
+    with pytest.raises(IpxError, match=feature):
+        ipx("spark", "compatibility", MODEL, *args)
+    assert len(ipx.fake.calls) == 1
