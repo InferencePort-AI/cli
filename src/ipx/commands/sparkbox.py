@@ -168,8 +168,10 @@ def _spec(model: str, runtime: str, vcpus: int, ram_gib: int, keep_alive_seconds
         if recipe is not None or artifacts:
             raise click.UsageError("--recipe and --artifact require --runtime ipxml.")
         return spec
+    if recipe is None and not artifacts:
+        return spec
     if recipe is None or not artifacts:
-        raise click.UsageError("IPXml requires --recipe and at least one --artifact.")
+        raise click.UsageError("Provide both --recipe and --artifact, or neither for automatic single-graph IPXml.")
     formats = {".yaml": "yaml", ".yml": "yaml", ".repy": "repy"}
     recipe_format = formats.get(Path(recipe.name).suffix.lower())
     if recipe_format is None:
@@ -289,6 +291,8 @@ def create(app: App, wait: bool, wait_timeout: int, idempotency_key: Optional[UU
     if caps.get("create_idempotency") is not True:
         raise IpxError("This Sparkbox server does not support safe creation retries.",
                        "Upgrade Lightning before creating deployments with this CLI.")
+    if spec.get("runtime") == "ipxml" and not spec.get("recipe_source") and caps.get("automatic_ipxml_supported") is not True:
+        raise IpxError("This Sparkbox server does not support automatic IPXml recipes.")
     if spec.get("trust_remote_code") and caps.get("custom_model_code_supported") is not True:
         raise IpxError("This Sparkbox server does not support custom model code.")
     if spec.get("extra_dependencies") and caps.get("extra_dependencies_supported") is not True:
