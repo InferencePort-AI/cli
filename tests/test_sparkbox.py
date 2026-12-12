@@ -93,7 +93,7 @@ def test_inference_accepts_scoped_keys_and_sends_supported_payloads(ipx):
     ("predict", BOX_ID, "-d", "[]"),
     ("predict", BOX_ID, "-d", "@missing.json"),
     ("predict", "invalid", "-d", "{}"),
-    ("compatibility", MODEL, "--runtime", "ipxml"),
+    ("compatibility", MODEL, "--runtime", "ipxml", "--artifact", "model.onnx"),
 ])
 def test_invalid_input_is_rejected_before_api_calls(ipx, args):
     sign_in(ipx)
@@ -200,3 +200,11 @@ def test_custom_model_code_opt_in():
 
     assert _spec(MODEL, "transformers", 2, 4, 15, None, (), trust_remote_code=True)["trust_remote_code"] is True
     assert "trust_remote_code" not in _spec(MODEL, "transformers", 2, 4, 15, None, ())
+
+
+def test_automatic_ipxml_without_uploaded_recipe():
+    from ipx.commands.sparkbox import _spec
+
+    spec = _spec(MODEL, "ipxml", 2, 4, 15, None, ())
+    assert spec["runtime"] == "ipxml"
+    assert "recipe_source" not in spec
