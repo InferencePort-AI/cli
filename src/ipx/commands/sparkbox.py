@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 from typing import BinaryIO, Optional
@@ -105,6 +106,7 @@ def _show_deployment(box: dict) -> None:
         ("Model", box.get("model_id")),
         ("Revision", box.get("revision")),
         ("Runtime", box.get("runtime")),
+        ("Library overrides", ", ".join(f"{k}=={v}" for k,v in sorted((box.get("library_versions") or {}).items())) or "Automatic / default"),
         ("Pipeline", box.get("pipeline")),
         ("vCPUs", box.get("vcpus")),
         ("RAM (GiB)", box.get("ram_gib")),
@@ -120,6 +122,7 @@ def _show_deployment(box: dict) -> None:
 
 
 def _deployment_options(command):
+    command = click.option("--library", "libraries", multiple=True, help="Override an ML library with package==version. Repeat as needed.")(command)
     command = click.option("--artifact", "artifacts", multiple=True,
                            help="Path in the model repository for an IPXml artifact. Repeat for each file.")(command)
     command = click.option("--recipe", type=click.File("rb"), help="IPXml recipe (.yaml, .yml, or .repy).")(command)
@@ -133,9 +136,20 @@ def _deployment_options(command):
 
 
 def _spec(model: str, runtime: str, vcpus: int, ram_gib: int, keep_alive_seconds: int,
-          recipe: Optional[BinaryIO], artifacts: tuple[str, ...]) -> dict:
+          recipe: Optional[BinaryIO], artifacts: tuple[str, ...], libraries: tuple[str, ...] = ()) -> dict:
     spec = {"model_id": model.strip(), "runtime": runtime, "vcpus": vcpus, "ram_gib": ram_gib,
             "keep_alive_seconds": keep_alive_seconds}
+    if libraries:
+        if runtime not in {"auto", "transformers", "sentence-transformers"}:
+            raise click.UsageError("--library requires a Transformers runtime.")
+        allowed = {"torch", "transformers", "sentence-transformers", "safetensors", "tokenizers", "huggingface-hub", "sentencepiece", "torchvision", "torchaudio"}
+        versions = {}
+        for item in libraries:
+            name, sep, version = item.partition("==")
+            if not sep or name not in allowed or name in versions or len(version)>64 or not re.fullmatch(r"[0-9]{1,4}(?:\.[0-9]{1,4}){0,3}(?:(?:a|b|rc)[0-9]{1,5})?(?:\.post[0-9]{1,5})?(?:\.dev[0-9]{1,5})?(?:\+[a-z0-9]+(?:[._-][a-z0-9]+)*)?", version, re.ASCII | re.IGNORECASE):
+                raise click.BadParameter("expected a unique supported package==exact.version", param_hint="--library")
+            versions[name] = version
+        spec["library_versions"] = versions
     if runtime != "ipxml":
         if recipe is not None or artifacts:
             raise click.UsageError("--recipe and --artifact require --runtime ipxml.")
