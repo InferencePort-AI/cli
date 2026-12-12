@@ -228,6 +228,15 @@ def capabilities(app: App) -> None:
          _render_capabilities)
 
 
+def _check_optional_capabilities(spec: dict, caps: dict) -> None:
+    if spec.get("runtime") == "ipxml" and not spec.get("recipe_source") and caps.get("automatic_ipxml_supported") is not True:
+        raise IpxError("This Sparkbox server does not support automatic IPXml recipes.")
+    if spec.get("trust_remote_code") and caps.get("custom_model_code_supported") is not True:
+        raise IpxError("This Sparkbox server does not support custom model code.")
+    if spec.get("extra_dependencies") and caps.get("extra_dependencies_supported") is not True:
+        raise IpxError("This Sparkbox server does not support extra Python dependencies.")
+
+
 @group.command("compatibility")
 @_deployment_options
 @pass_app
@@ -235,8 +244,12 @@ def compatibility(app: App, **options) -> None:
     """Check a model and configuration without starting a deployment."""
     spec = _spec(**options)
     app.require_jwt("Sparkbox compatibility")
-    _show_json(app, _api(app).post(f"{_management_path(app)}/compatibility", spec, org=False,
-                                  same_origin_redirects=True))
+    api = _api(app)
+    if spec.get("trust_remote_code") or spec.get("extra_dependencies") or (spec.get("runtime") == "ipxml" and not spec.get("recipe_source")):
+        caps = api.get(f"{_management_path(app)}/capabilities", org=False, same_origin_redirects=True)
+        _check_optional_capabilities(spec, caps)
+    _show_json(app, api.post(f"{_management_path(app)}/compatibility", spec, org=False,
+                            same_origin_redirects=True))
 
 
 @group.command("list")
@@ -291,12 +304,7 @@ def create(app: App, wait: bool, wait_timeout: int, idempotency_key: Optional[UU
     if caps.get("create_idempotency") is not True:
         raise IpxError("This Sparkbox server does not support safe creation retries.",
                        "Upgrade Lightning before creating deployments with this CLI.")
-    if spec.get("runtime") == "ipxml" and not spec.get("recipe_source") and caps.get("automatic_ipxml_supported") is not True:
-        raise IpxError("This Sparkbox server does not support automatic IPXml recipes.")
-    if spec.get("trust_remote_code") and caps.get("custom_model_code_supported") is not True:
-        raise IpxError("This Sparkbox server does not support custom model code.")
-    if spec.get("extra_dependencies") and caps.get("extra_dependencies_supported") is not True:
-        raise IpxError("This Sparkbox server does not support extra Python dependencies.")
+    _check_optional_capabilities(spec, caps)
     key = idempotency_key or uuid4()
     # Print before sending, including in JSON mode (stderr only), so an interrupted
     # command can be retried with the same key instead of creating another box.

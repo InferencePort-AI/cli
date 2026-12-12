@@ -208,3 +208,16 @@ def test_automatic_ipxml_without_uploaded_recipe():
     spec = _spec(MODEL, "ipxml", 2, 4, 15, None, ())
     assert spec["runtime"] == "ipxml"
     assert "recipe_source" not in spec
+
+
+@pytest.mark.parametrize("args,feature", [
+    (("--trust-remote-code",), "custom model code"),
+    (("--dependency", "einops"), "extra Python dependencies"),
+    (("--runtime", "ipxml"), "automatic IPXml"),
+])
+def test_optional_compatibility_checks_server_capabilities(ipx, args, feature):
+    sign_in(ipx)
+    ipx.fake.route("GET", f"{BASE}/capabilities", body={})
+    with pytest.raises(IpxError, match=feature):
+        ipx("spark", "compatibility", MODEL, *args)
+    assert len(ipx.fake.calls) == 1
