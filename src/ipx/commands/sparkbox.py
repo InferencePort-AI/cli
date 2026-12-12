@@ -107,6 +107,7 @@ def _show_deployment(box: dict) -> None:
         ("Revision", box.get("revision")),
         ("Runtime", box.get("runtime")),
         ("Library overrides", ", ".join(f"{k}=={v}" for k,v in sorted((box.get("library_versions") or {}).items())) or "Automatic / default"),
+        ("Custom model code", "Enabled" if box.get("trust_remote_code") else "Disabled"),
         ("Extra dependencies", ", ".join(box.get("extra_dependencies") or []) or "None"),
         ("Pipeline", box.get("pipeline")),
         ("vCPUs", box.get("vcpus")),
@@ -123,6 +124,7 @@ def _show_deployment(box: dict) -> None:
 
 
 def _deployment_options(command):
+    command = click.option("--trust-remote-code", is_flag=True, help="Explicitly trust custom model Python code in the isolated Sparkbox.")(command)
     command = click.option("--dependency", "dependencies", multiple=True, help="Extra public PyPI requirement; repeat for each package.")(command)
     command = click.option("--library", "libraries", multiple=True, help="Override an ML library with package==version. Repeat as needed.")(command)
     command = click.option("--artifact", "artifacts", multiple=True,
@@ -138,9 +140,13 @@ def _deployment_options(command):
 
 
 def _spec(model: str, runtime: str, vcpus: int, ram_gib: int, keep_alive_seconds: int,
-          recipe: Optional[BinaryIO], artifacts: tuple[str, ...], libraries: tuple[str, ...] = (), dependencies: tuple[str, ...] = ()) -> dict:
+          recipe: Optional[BinaryIO], artifacts: tuple[str, ...], libraries: tuple[str, ...] = (), dependencies: tuple[str, ...] = (), trust_remote_code: bool = False) -> dict:
     spec = {"model_id": model.strip(), "runtime": runtime, "vcpus": vcpus, "ram_gib": ram_gib,
             "keep_alive_seconds": keep_alive_seconds}
+    if trust_remote_code:
+        if runtime not in {"auto", "transformers", "sentence-transformers"}:
+            raise click.UsageError("--trust-remote-code requires a Transformers runtime.")
+        spec["trust_remote_code"] = True
     if dependencies:
         if runtime not in {"auto", "transformers", "sentence-transformers"}:
             raise click.UsageError("--dependency requires a Transformers runtime.")
@@ -283,6 +289,8 @@ def create(app: App, wait: bool, wait_timeout: int, idempotency_key: Optional[UU
     if caps.get("create_idempotency") is not True:
         raise IpxError("This Sparkbox server does not support safe creation retries.",
                        "Upgrade Lightning before creating deployments with this CLI.")
+    if spec.get("trust_remote_code") and caps.get("custom_model_code_supported") is not True:
+        raise IpxError("This Sparkbox server does not support custom model code.")
     if spec.get("extra_dependencies") and caps.get("extra_dependencies_supported") is not True:
         raise IpxError("This Sparkbox server does not support extra Python dependencies.")
     key = idempotency_key or uuid4()

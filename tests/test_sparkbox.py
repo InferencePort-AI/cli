@@ -193,3 +193,10 @@ def test_extra_python_dependencies():
 
     result = _spec(MODEL, "sentence-transformers", 2, 4, 15, None, (), dependencies=("pillow>=10", "einops"))
     assert result["extra_dependencies"] == ["pillow>=10", "einops"]
+
+
+def test_custom_model_code_opt_in():
+    from ipx.commands.sparkbox import _spec
+
+    assert _spec(MODEL, "transformers", 2, 4, 15, None, (), trust_remote_code=True)["trust_remote_code"] is True
+    assert "trust_remote_code" not in _spec(MODEL, "transformers", 2, 4, 15, None, ())
