@@ -83,7 +83,7 @@ def _wait_ready(app: App, box: dict, timeout: int) -> dict:
         while True:
             phase = box.get("phase") or box.get("state")
             if phase in {"failed", "deleting", "deleted", "hosting_due"} or box.get("desired_state") == "deleted":
-                raise IpxError(f"Sparkbox {box_id} cannot become ready ({phase}).", hint)
+                raise IpxError(f"Sparkbox {box_id} cannot become ready ({phase}): {box.get('status_message') or 'See deployment details.'}", hint)
             if box.get("ready") is True:
                 return box
             remaining = deadline - time.monotonic()
@@ -107,6 +107,7 @@ def _show_deployment(box: dict) -> None:
         ("Revision", box.get("revision")),
         ("Runtime", box.get("runtime")),
         ("Library overrides", ", ".join(f"{k}=={v}" for k,v in sorted((box.get("library_versions") or {}).items())) or "Automatic / default"),
+        ("Extra dependencies", ", ".join(box.get("extra_dependencies") or []) or "None"),
         ("Pipeline", box.get("pipeline")),
         ("vCPUs", box.get("vcpus")),
         ("RAM (GiB)", box.get("ram_gib")),
@@ -122,6 +123,7 @@ def _show_deployment(box: dict) -> None:
 
 
 def _deployment_options(command):
+    command = click.option("--dependency", "dependencies", multiple=True, help="Extra public PyPI requirement; repeat for each package.")(command)
     command = click.option("--library", "libraries", multiple=True, help="Override an ML library with package==version. Repeat as needed.")(command)
     command = click.option("--artifact", "artifacts", multiple=True,
                            help="Path in the model repository for an IPXml artifact. Repeat for each file.")(command)
@@ -136,9 +138,15 @@ def _deployment_options(command):
 
 
 def _spec(model: str, runtime: str, vcpus: int, ram_gib: int, keep_alive_seconds: int,
-          recipe: Optional[BinaryIO], artifacts: tuple[str, ...], libraries: tuple[str, ...] = ()) -> dict:
+          recipe: Optional[BinaryIO], artifacts: tuple[str, ...], libraries: tuple[str, ...] = (), dependencies: tuple[str, ...] = ()) -> dict:
     spec = {"model_id": model.strip(), "runtime": runtime, "vcpus": vcpus, "ram_gib": ram_gib,
             "keep_alive_seconds": keep_alive_seconds}
+    if dependencies:
+        if runtime not in {"auto", "transformers", "sentence-transformers"}:
+            raise click.UsageError("--dependency requires a Transformers runtime.")
+        if len(dependencies)>24 or any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.!<>=~+*, -]{0,159}", item) for item in dependencies):
+            raise click.BadParameter("use up to 24 public PyPI package requirements", param_hint="--dependency")
+        spec["extra_dependencies"] = list(dependencies)
     if libraries:
         if runtime not in {"auto", "transformers", "sentence-transformers"}:
             raise click.UsageError("--library requires a Transformers runtime.")
@@ -275,6 +283,8 @@ def create(app: App, wait: bool, wait_timeout: int, idempotency_key: Optional[UU
     if caps.get("create_idempotency") is not True:
         raise IpxError("This Sparkbox server does not support safe creation retries.",
                        "Upgrade Lightning before creating deployments with this CLI.")
+    if spec.get("extra_dependencies") and caps.get("extra_dependencies_supported") is not True:
+        raise IpxError("This Sparkbox server does not support extra Python dependencies.")
     key = idempotency_key or uuid4()
     # Print before sending, including in JSON mode (stderr only), so an interrupted
     # command can be retried with the same key instead of creating another box.
