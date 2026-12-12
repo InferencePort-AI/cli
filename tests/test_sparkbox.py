@@ -186,3 +186,10 @@ def test_library_override_versions():
         _spec(MODEL, "sentence-transformers", 2, 4, 15, None, (), ("torch==2.8.0; echo nope",))
     with pytest.raises(click.BadParameter):
         _spec(MODEL, "sentence-transformers", 2, 4, 15, None, (), ("torch==2.8.0","torch==2.9.0"))
+
+
+def test_extra_python_dependencies():
+    from ipx.commands.sparkbox import _spec
+
+    result = _spec(MODEL, "sentence-transformers", 2, 4, 15, None, (), dependencies=("pillow>=10", "einops"))
+    assert result["extra_dependencies"] == ["pillow>=10", "einops"]
