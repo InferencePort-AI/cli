@@ -261,11 +261,17 @@ def compatibility(app: App, **options) -> None:
 
 
 @group.command("list")
+@click.option("--cursor", help="Continue from a previous page's cursor.")
 @pass_app
-def list_(app: App) -> None:
-    """List personal or organization deployments."""
+def list_(app: App, cursor: str | None) -> None:
+    """List one page of personal or organization deployments."""
     app.require_jwt("Listing Sparkboxes")
-    data = _api(app).get(_management_path(app), org=False, same_origin_redirects=True)
+    if cursor is not None and not 1<=len(cursor)<=100:
+        raise IpxError("Invalid Sparkbox list cursor.")
+    path = _management_path(app)
+    if cursor:
+        path += "?cursor=" + quote(cursor, safe="")
+    data = _api(app).get(path, org=False, same_origin_redirects=True)
 
     def render(result: dict) -> None:
         boxes = result.get("data") or []
@@ -275,6 +281,8 @@ def list_(app: App) -> None:
         rows = [tuple(_literal(value) for value in (box.get("id"), box.get("model_id"), box.get("runtime"),
                                                     box.get("phase") or box.get("state"))) for box in boxes]
         ui.console.print(ui.make_table(["ID", "Model", "Runtime", "Phase"], rows, title="Sparkboxes"))
+        if result.get("next_cursor"):
+            ui.console.print(Text("More deployments available. Next page: ipx spark list --cursor " + _safe_text(str(result["next_cursor"]))))
 
     _out(app, data, render)
 

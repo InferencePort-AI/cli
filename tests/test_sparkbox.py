@@ -224,3 +224,18 @@ def test_optional_compatibility_checks_server_capabilities(ipx, args, feature):
     with pytest.raises(IpxError, match=feature):
         ipx("spark", "compatibility", MODEL, *args)
     assert len(ipx.fake.calls) == 1
+
+
+def test_sparkbox_list_cursor_is_encoded_and_preserved(ipx):
+    from urllib.parse import quote
+    sign_in(ipx)
+    cursor="2026-12-14T12:00:00+00:00~"+BOX_ID
+    box={"id":BOX_ID,"model_id":MODEL,"phase":"ready"}
+    ipx.fake.route("GET",BASE,body={"data":[box],"next_cursor":cursor})
+    # Existing clients preserve the response shape, including new metadata.
+    assert json.loads(ipx("--json","spark","list").output)["next_cursor"]==cursor
+    assert "More deployments available" in ipx("spark","list").output
+    ipx.fake.route("GET",BASE,body={"data":[],"next_cursor":None})
+    result=ipx("--json","spark","list","--cursor",cursor)
+    assert json.loads(result.output)["next_cursor"] is None
+    assert ipx.fake.last(BASE)["query"]=="cursor="+quote(cursor,safe="")
