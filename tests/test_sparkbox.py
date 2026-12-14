@@ -235,6 +235,7 @@ def test_sparkbox_list_cursor_is_encoded_and_preserved(ipx):
     # Existing clients preserve the response shape, including new metadata.
     assert json.loads(ipx("--json","spark","list").output)["next_cursor"]==cursor
     assert "More deployments available" in ipx("spark","list").output
-    ipx.fake.route("GET",BASE+"?cursor="+quote(cursor,safe=""),body={"data":[],"next_cursor":None})
+    ipx.fake.route("GET",BASE,body={"data":[],"next_cursor":None})
     result=ipx("--json","spark","list","--cursor",cursor)
     assert json.loads(result.output)["next_cursor"] is None
+    assert ipx.fake.last(BASE)["query"]=="cursor="+quote(cursor,safe="")
