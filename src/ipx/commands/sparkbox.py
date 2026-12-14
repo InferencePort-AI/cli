@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 from pathlib import Path
@@ -59,6 +60,13 @@ def _show_json(app: App, data: dict) -> None:
 
 def _reject_constant(value):
     raise ValueError(f"Invalid JSON constant: {value}")
+
+
+def _finite_float(value):
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("Nonfinite JSON number")
+    return number
 
 
 def _unique_object(pairs):
@@ -130,10 +138,10 @@ def _deployment_options(command):
     command = click.option("--artifact", "artifacts", multiple=True,
                            help="Path in the model repository for an IPXml artifact. Repeat for each file.")(command)
     command = click.option("--recipe", type=click.File("rb"), help="IPXml recipe (.yaml, .yml, or .repy).")(command)
-    command = click.option("--keep-alive", "keep_alive_seconds", type=click.IntRange(min=0),
+    command = click.option("--keep-alive", "keep_alive_seconds", type=click.IntRange(min=0, max=300),
                            default=15, show_default=True, help="Seconds to keep the deployment warm.")(command)
-    command = click.option("--ram-gib", type=click.IntRange(min=1), default=4, show_default=True)(command)
-    command = click.option("--vcpus", type=click.IntRange(min=1), default=2, show_default=True)(command)
+    command = click.option("--ram-gib", type=click.IntRange(min=1, max=8), default=4, show_default=True)(command)
+    command = click.option("--vcpus", type=click.IntRange(min=1, max=8), default=2, show_default=True)(command)
     command = click.option("--runtime", default="auto", show_default=True,
                            help="Runtime ID from `ipx spark capabilities`.")(command)
     return click.argument("model")(command)
@@ -388,7 +396,7 @@ def predict(app: App, box_id: UUID, data: str) -> None:
             raw = data.encode("utf-8")
         if len(raw) > MAX_PREDICTION_BYTES:
             raise click.BadParameter("JSON input must be at most 3 MiB", param_hint="--data")
-        body = json.loads(raw.decode("utf-8"), parse_constant=_reject_constant, object_pairs_hook=_unique_object)
+        body = json.loads(raw.decode("utf-8"), parse_constant=_reject_constant, parse_float=_finite_float, object_pairs_hook=_unique_object)
     except (OSError, UnicodeError, ValueError, RecursionError) as e:
         raise click.BadParameter("expected a readable UTF-8 JSON object", param_hint="--data") from e
     if not isinstance(body, dict):
