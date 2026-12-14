@@ -94,6 +94,9 @@ def test_inference_accepts_scoped_keys_and_sends_supported_payloads(ipx):
     ("predict", BOX_ID, "-d", "@missing.json"),
     ("predict", "invalid", "-d", "{}"),
     ("compatibility", MODEL, "--runtime", "ipxml", "--artifact", "model.onnx"),
+    ("compatibility", MODEL, "--keep-alive", "301"),
+    ("compatibility", MODEL, "--ram-gib", "9"),
+    ("create", MODEL, "--vcpus", "9"),
 ])
 def test_invalid_input_is_rejected_before_api_calls(ipx, args):
     sign_in(ipx)
@@ -122,7 +125,7 @@ def test_insecure_remote_transport_rejected(ipx, args):
     assert not ipx.fake.calls
 
 
-@pytest.mark.parametrize("payload", ['{"x":NaN}', '{"x":Infinity}', '{"x":-Infinity}', '{"x":1,"x":2}'])
+@pytest.mark.parametrize("payload", ['{"x":NaN}', '{"x":Infinity}', '{"x":-Infinity}', '{"x":1e999}', '{"x":-1e999}', '{"x":1,"x":2}'])
 def test_strict_prediction_json(ipx, payload):
     sign_in(ipx)
     assert ipx("spark", "predict", BOX_ID, "-d", payload).exit_code == 2
