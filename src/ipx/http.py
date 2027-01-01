@@ -192,17 +192,22 @@ class StreamResponse:
 FileSpec = Tuple[str, Union[bytes, BinaryIO], str]  # (filename, content, content_type)
 
 
+def _quote_name(value: Any) -> str:
+    """Escape a multipart field or file name the way browsers do, so it cannot end the header early."""
+    return str(value).replace('"', "%22").replace("\r", "%0D").replace("\n", "%0A")
+
+
 def encode_multipart(fields: Dict[str, Any], files: Dict[str, FileSpec]) -> Tuple[bytes, str]:
     boundary = "----ipx" + uuid.uuid4().hex
     out: List[bytes] = []
     for name, value in fields.items():
         if value is None:
             continue
-        out.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n".encode())
+        out.append(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{_quote_name(name)}\"\r\n\r\n{value}\r\n".encode())
     for name, (filename, content, ctype) in files.items():
         data = content if isinstance(content, (bytes, bytearray)) else content.read()
         out.append(
-            (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"{filename}\"\r\n"
+            (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{_quote_name(name)}\"; filename=\"{_quote_name(filename)}\"\r\n"
              f"Content-Type: {ctype}\r\n\r\n").encode()
         )
         out.append(bytes(data))
