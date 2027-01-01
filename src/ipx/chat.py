@@ -210,12 +210,14 @@ def run_repl(*, title: str, subtitle: str, backend: Backend, model: Optional[str
                         fh.write(f"## {who}\n\n{m['content']}\n\n")
                 ui.ok(f"Saved transcript to [bold]{path}[/bold]")
             elif cmd == "/retry":
+                before = list(messages)
                 while messages and messages[-1]["role"] == "assistant":
                     messages.pop()
                 if not messages or messages[-1]["role"] != "user":
+                    messages = before
                     ui.warn("Nothing to retry yet.")
-                else:
-                    _answer(backend, messages, model, totals)
+                elif not _answer(backend, messages, model, totals):
+                    messages = before  # keep the answer we had
             else:
                 ui.warn(f"Unknown command {cmd}. Type /help.")
             continue
@@ -231,14 +233,16 @@ def _answer(backend: Backend, messages: List[Dict[str, Any]], model: Optional[st
     except IpxError as e:
         ui.render_error(e)
         return False
-    if text or info.get("interrupted"):
+    if text:
         messages.append({"role": "assistant", "content": text})
         totals.turns += 1
     if info.get("error"):
         ui.render_error(info["error"])
     _footer(info, model)
     ui.console.print()
-    return True
+    # Nothing was answered (for example Ctrl+C before the first word): an empty assistant message, or a question
+    # without an answer, would be rejected by many models on the next turn.
+    return bool(text)
 
 
 def one_shot(*, backend: Backend, prompt: str, model: Optional[str], system: Optional[str], as_json: bool,
