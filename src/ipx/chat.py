@@ -305,13 +305,23 @@ def parse_openai_sse(stream) -> Iterator[Event]:
     cut off, which is an error: callers must not report partial output as a success.
     """
     complete = False
-    for event, data in stream.iter_sse():
+    events = stream.iter_sse()
+    while True:
+        try:
+            event, data = next(events)
+        except StopIteration:
+            break
+        except IpxError:
+            if complete:  # the whole answer is here; only the goodbye was lost
+                return
+            raise
         if event == "payg-usage":
             try:
                 u = json.loads(data)
             except ValueError:
                 continue
-            yield "usage", _payg_usage(u)
+            if isinstance(u, dict):
+                yield "usage", _payg_usage(u)
             continue
         if data.strip() == "[DONE]":
             complete = True
@@ -324,7 +334,9 @@ def parse_openai_sse(stream) -> Iterator[Event]:
             continue
         if obj.get("error"):
             err = obj["error"]
-            raise IpxError(err if isinstance(err, str) else err.get("message", "The model returned an error."))
+            if isinstance(err, dict):
+                err = err.get("message")
+            raise IpxError(err if isinstance(err, str) and err else "The model returned an error.")
         if isinstance(obj.get("payg_usage"), dict):
             # The API reports the charge as a data chunk right before [DONE].
             yield "usage", _payg_usage(obj["payg_usage"])
@@ -335,14 +347,18 @@ def parse_openai_sse(stream) -> Iterator[Event]:
         usage = obj.get("usage")
         if isinstance(usage, dict) and usage.get("total_tokens"):
             yield "usage", {"tokens": usage.get("total_tokens"), "credits": usage.get("payg_credits_charged")}
-        for choice in obj.get("choices") or []:
+        choices = obj.get("choices")
+        for choice in choices if isinstance(choices, list) else []:
+            if not isinstance(choice, dict):
+                continue
             if choice.get("finish_reason"):
                 complete = True
-            delta = choice.get("delta") or choice.get("message") or {}
-            if delta.get("reasoning_content"):
-                yield "think", delta["reasoning_content"]
-            if delta.get("content"):
-                yield "text", delta["content"]
+            delta = choice.get("delta") or choice.get("message")
+            if not isinstance(delta, dict):
+                continue
+            for key, kind in (("reasoning_content", "think"), ("content", "text")):
+                if delta.get(key) and isinstance(delta[key], str):
+                    yield kind, delta[key]
     if not complete:
         raise IpxError("The answer was cut off: the connection closed before the model finished.",
                        "The output above is incomplete. Run the command again to retry (that is billed as a new request).")
