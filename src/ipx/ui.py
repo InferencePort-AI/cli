@@ -154,14 +154,15 @@ def info(msg: str) -> None:
         console.print(f"[accent]ℹ[/accent] {msg}")
 
 
-def warn(msg: str) -> None:
-    err.print(f"[warn]▲[/warn] {msg}")
+# Warnings and errors quote servers, file names and arguments, so they are plain text: a "[...]" in them is not markup.
+def warn(msg: Any) -> None:
+    err.print(Text.assemble(("▲", "warn"), f" {msg}"))
 
 
-def fail(msg: str, hint: Optional[str] = None) -> None:
-    err.print(f"[bad]✖ {msg}[/bad]")
+def fail(msg: Any, hint: Optional[str] = None) -> None:
+    err.print(Text(f"✖ {msg}", style="bad"))
     if hint:
-        err.print(f"  [muted]→ {hint}[/muted]")
+        err.print(Text(f"  → {hint}", style="muted"))
 
 
 def dim(msg: str) -> None:
