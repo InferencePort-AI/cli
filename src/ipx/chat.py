@@ -10,6 +10,7 @@ A backend is any callable ``stream(messages, model) -> Iterator[event]`` where a
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from datetime import datetime
@@ -203,12 +204,16 @@ def run_repl(*, title: str, subtitle: str, backend: Backend, model: Optional[str
             elif cmd == "/usage":
                 ui.console.print(f"  {totals.turns} turns · {totals.tokens} tokens · {ui.fmt_credits(totals.credits)} credits")
             elif cmd == "/save":
-                path = arg or f"chat-{datetime.now():%Y%m%d-%H%M%S}.md"
-                with open(path, "w", encoding="utf-8") as fh:
-                    for m in messages:
-                        who = {"user": "You", "assistant": "Assistant", "system": "System"}.get(m["role"], m["role"])
-                        fh.write(f"## {who}\n\n{m['content']}\n\n")
-                ui.ok(f"Saved transcript to [bold]{path}[/bold]")
+                path = os.path.expanduser(arg or f"chat-{datetime.now():%Y%m%d-%H%M%S}.md")
+                try:
+                    with open(path, "w", encoding="utf-8") as fh:
+                        for m in messages:
+                            who = {"user": "You", "assistant": "Assistant", "system": "System"}.get(m["role"], m["role"])
+                            fh.write(f"## {who}\n\n{m['content']}\n\n")
+                except OSError as e:
+                    ui.warn(f"Could not save the transcript: {e}")
+                else:
+                    ui.ok(f"Saved transcript to [bold]{path}[/bold]")
             elif cmd == "/retry":
                 while messages and messages[-1]["role"] == "assistant":
                     messages.pop()
