@@ -7,6 +7,7 @@ import json as _json
 import mimetypes
 import os
 import ssl
+import stat
 import tempfile
 import time
 import urllib.error
@@ -473,6 +474,7 @@ class Transport:
             total = int(advertised) if advertised.isdigit() else None
             written = 0
             tmp = None
+            dest = os.path.realpath(dest)  # write through a symlink instead of replacing it
             try:
                 # A temporary sibling: a failed download must never destroy the file that is already there.
                 fd, tmp = tempfile.mkstemp(prefix=".ipx-", suffix=".part", dir=os.path.dirname(os.path.abspath(dest)))
@@ -484,10 +486,14 @@ class Transport:
                         prog.update(task, advance=len(chunk))
                 if total is not None and written != total:
                     raise IpxError(f"The download ended after {written} of {total} bytes.", "Run the command again to retry.")
-                if os.name != "nt":
-                    umask = os.umask(0)
-                    os.umask(umask)
-                    os.chmod(tmp, 0o666 & ~umask)  # mkstemp files are private; generated media is an ordinary file
+                if os.name != "nt":  # mkstemp files are private: keep the old file's mode, or use an ordinary one
+                    if os.path.exists(dest):
+                        mode = stat.S_IMODE(os.stat(dest).st_mode)
+                    else:
+                        umask = os.umask(0)
+                        os.umask(umask)
+                        mode = 0o666 & ~umask
+                    os.chmod(tmp, mode)
                 replace_file(tmp, dest)
                 tmp = None
             except OSError as e:
