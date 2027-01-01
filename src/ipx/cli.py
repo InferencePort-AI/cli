@@ -140,6 +140,13 @@ def main(argv: Optional[list] = None) -> None:
         sys.exit(130)
     except BrokenPipeError:
         sys.exit(0)
+    except UnicodeDecodeError:
+        ui.fail("That file is not UTF-8 text.", "Convert it to UTF-8 and try again.")
+        sys.exit(1)
+    except OSError as e:
+        # A file the user named is missing, is a folder, cannot be written, the disk is full...
+        ui.fail(f"{e.filename}: {e.strerror}" if e.filename and e.strerror else str(e))
+        sys.exit(1)
 
 
 if __name__ == "__main__":
