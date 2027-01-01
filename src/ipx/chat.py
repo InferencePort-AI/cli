@@ -280,7 +280,12 @@ def one_shot(*, backend: Backend, prompt: str, model: Optional[str], system: Opt
 
 
 def parse_openai_sse(stream) -> Iterator[Event]:
-    """Translate an OpenAI-style (plus InferencePort extras) SSE stream into chat events."""
+    """Translate an OpenAI-style (plus InferencePort extras) SSE stream into chat events.
+
+    A stream is complete once it sent ``[DONE]`` or a ``finish_reason``. Ending without either means the answer was
+    cut off, which is an error: callers must not report partial output as a success.
+    """
+    complete = False
     for event, data in stream.iter_sse():
         if event == "payg-usage":
             try:
@@ -295,6 +300,7 @@ def parse_openai_sse(stream) -> Iterator[Event]:
             }
             continue
         if data.strip() == "[DONE]":
+            complete = True
             break
         try:
             obj = json.loads(data)
@@ -312,8 +318,13 @@ def parse_openai_sse(stream) -> Iterator[Event]:
         if isinstance(usage, dict) and usage.get("total_tokens"):
             yield "usage", {"tokens": usage.get("total_tokens"), "credits": usage.get("payg_credits_charged")}
         for choice in obj.get("choices") or []:
+            if choice.get("finish_reason"):
+                complete = True
             delta = choice.get("delta") or choice.get("message") or {}
             if delta.get("reasoning_content"):
                 yield "think", delta["reasoning_content"]
             if delta.get("content"):
                 yield "text", delta["content"]
+    if not complete:
+        raise IpxError("The answer was cut off: the connection closed before the model finished.",
+                       "The output above is incomplete. Run the command again to retry (that is billed as a new request).")
