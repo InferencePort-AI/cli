@@ -17,7 +17,7 @@ from ipx.local import Ollama
 
 def _backend(oll: Ollama):
     def backend(messages: List[Dict[str, Any]], model: Optional[str]) -> Iterator[chatmod.Event]:
-        total = 0
+        done = False
         for ev in oll.chat(model or "", messages):
             m = ev.get("message") or {}
             if m.get("thinking"):
@@ -25,8 +25,11 @@ def _backend(oll: Ollama):
             if m.get("content"):
                 yield "text", m["content"]
             if ev.get("done"):
-                total = int(ev.get("prompt_eval_count") or 0) + int(ev.get("eval_count") or 0)
-                yield "usage", {"tokens": total}
+                done = True
+                yield "usage", {"tokens": int(ev.get("prompt_eval_count") or 0) + int(ev.get("eval_count") or 0)}
+        if not done:  # Ollama stopped or ran out of memory; partial output must not look like a full answer
+            raise IpxError("The answer was cut off: Ollama stopped before the model finished.",
+                           "Check that Ollama is still running and has enough memory, then try again.")
 
     return backend
 
