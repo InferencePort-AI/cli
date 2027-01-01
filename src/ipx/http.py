@@ -341,6 +341,12 @@ def raw_request(
                        "Check your connection, or set a different endpoint with `ipx config set base_url <url>`.")
     except (OSError, http.client.HTTPException) as e:
         raise IpxError(f"Request to {urllib.parse.urlparse(url).netloc} failed: {e}")
+    except ValueError as e:  # http.client checks the host name and the headers only when it connects
+        if getattr(e, "encoding", "") == "idna":
+            raise IpxError(f"Not a valid web address: {url}", "Check IPX_BASE_URL, --base-url and `ipx config list`.") from None
+        # Do not quote the value: it is usually the access token.
+        raise IpxError("Your API key or organization name contains characters that cannot be sent.",
+                       "Copy it again without extra characters, or run `ipx auth login`.") from None
     h = {k.lower(): v for k, v in resp.headers.items()}
     if stream:
         return StreamResponse(resp, resp.status, h)
