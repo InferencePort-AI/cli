@@ -427,9 +427,11 @@ class Transport:
         if stream:
             hdrs.setdefault("Accept", "text/event-stream")
         url = self.url(path, params)
+        # A file link on someone else's host gets no account details: not the client id or organization either.
+        foreign = not auth and _origin(url) != _origin(self.base_url)
         for attempt in (0, 1):
             try:
-                return raw_request(method, url, json=json, data=data, headers=self._headers(auth, org, hdrs),
+                return raw_request(method, url, json=json, data=data, headers=hdrs if foreign else self._headers(auth, org, hdrs),
                                    timeout=timeout, stream=stream, same_origin_redirects=same_origin_redirects)
             except ApiError as e:
                 if e.status == 401 and attempt == 0 and auth and self.refresher and self.creds.refreshable:
