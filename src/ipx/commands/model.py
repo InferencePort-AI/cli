@@ -14,6 +14,7 @@ from ipx import policy, ui
 from ipx.app import App, pass_app
 from ipx.clickx import IpxGroup
 from ipx.commands.model_aliases import group as workspace_aliases
+from ipx.errors import IpxError
 from ipx.local import Ollama
 
 
@@ -77,6 +78,7 @@ def _pull_one(app: App, oll: Ollama, name: str) -> None:
     if app.json:
         for ev in oll.pull(name):
             last = ev
+        _check_pulled(name, last)
         ui.emit_json({"model": name, "status": last.get("status")})
         return
     tasks: Dict[str, int] = {}
@@ -94,9 +96,15 @@ def _pull_one(app: App, oll: Ollama, name: str) -> None:
                 prog.update(tid, completed=ev.get("completed", 0), total=ev["total"])
             else:
                 prog.update(status_task, description=f"{name} · {st}")
+        _check_pulled(name, last)
         prog.update(status_task, total=1, completed=1, description=f"{name} · done")
-    if last.get("status") == "success" or last:
-        ui.ok(f"Pulled [bold]{name}[/bold]")
+    ui.ok(f"Pulled [bold]{name}[/bold]")
+
+
+def _check_pulled(name: str, last: Dict[str, Any]) -> None:
+    """Ollama ends a finished pull with a success event; anything else means the stream was cut off."""
+    if last.get("status") != "success":
+        raise IpxError(f"The download of {name} stopped before it finished.", "Run the command again: it continues where it stopped.")
 
 
 @group.command("rm", short_help="Remove models")
