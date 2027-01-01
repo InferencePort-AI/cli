@@ -64,7 +64,7 @@ def set_(app: App, key: str, value: str) -> None:
     if key in ("base_url", "ollama_url") and not value.startswith(("http://", "https://")):
         raise IpxError("URL must start with http:// or https://")
     app.cfg.set(key, value.rstrip("/") if key.endswith("_url") else value)
-    ui.ok(f"[key]{key}[/key] = {value}")
+    app.out({key: app.cfg.get(key)}, lambda _: ui.ok(f"[key]{key}[/key] = {value}"))
 
 
 @group.command("unset")
@@ -73,7 +73,7 @@ def set_(app: App, key: str, value: str) -> None:
 def unset(app: App, key: str) -> None:
     """Remove a preference (revert to its default)."""
     app.cfg.set(key, None)
-    ui.ok(f"Unset [key]{key}[/key]")
+    app.out({key: None}, lambda _: ui.ok(f"Unset [key]{key}[/key]"))
 
 
 @group.command("path")

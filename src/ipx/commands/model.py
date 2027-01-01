@@ -109,7 +109,9 @@ def rm(app: App, names) -> None:
         return
     for n in names:
         oll.delete(n)
-        ui.ok(f"Removed [bold]{n}[/bold]")
+        if not app.json:
+            ui.ok(f"Removed [bold]{n}[/bold]")
+    app.out({"removed": list(names)})
 
 
 @group.command("show", short_help="Details about a model")
@@ -151,7 +153,8 @@ def ps(app: App) -> None:
 def copy(app: App, source: str, destination: str) -> None:
     """Duplicate a model under another name."""
     client(app).copy(source, destination)
-    ui.ok(f"Copied [bold]{source}[/bold] → [bold]{destination}[/bold]")
+    app.out({"source": source, "destination": destination},
+            lambda _: ui.ok(f"Copied [bold]{source}[/bold] → [bold]{destination}[/bold]"))
 
 
 @group.command("create", examples=["ipx model create my-assistant -f Modelfile"])
@@ -172,7 +175,7 @@ def _create(app: App, name: str, **body: Any) -> None:
             last = str(ev.get("status", ""))
             if st:
                 st.update(f"[accent]{last}[/accent]")
-    ui.ok(f"Created [bold]{name}[/bold] [muted]({last})[/muted]")
+    app.out({"model": name, "status": last}, lambda _: ui.ok(f"Created [bold]{name}[/bold] [muted]({last})[/muted]"))
 
 
 @group.command("search", examples=["ipx model search vision", "ipx model search llama --limit 5"])
