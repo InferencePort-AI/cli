@@ -134,3 +134,10 @@ def test_no_policy_without_context(ipx):
     ipx.ollama.route("POST", "/api/pull", body=ndjson({"status": "success"}))
     ipx("model", "pull", "anything")
     assert not any(c["path"] == "/v1/orgs/me/desktop-policy" for c in ipx.fake.calls)
+
+
+@pytest.mark.parametrize("flags", [(), ("--json",)])
+def test_local_text_fails_when_ollama_stops_mid_answer(ipx, flags):
+    ipx.ollama.route("POST", "/api/chat", body=ndjson({"message": {"role": "assistant", "content": "Hel"}, "done": False}))
+    with pytest.raises(IpxError, match="cut off"):
+        ipx(*flags, "local", "text", "tiny:1b", "say hi")
