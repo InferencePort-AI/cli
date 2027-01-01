@@ -123,6 +123,7 @@ class Config:
     def __init__(self) -> None:
         self.path = config_dir() / "config.json"
         self.data = _read_json(self.path)
+        self.base_url_override: Optional[str] = None  # --base-url, for this run only
 
     def save(self) -> None:
         _write_json(self.path, self.data)
@@ -130,7 +131,7 @@ class Config:
     # -- values ------------------------------------------------------------
     @property
     def base_url(self) -> str:
-        return (os.environ.get("IPX_BASE_URL") or self.data.get("base_url") or DEFAULT_BASE_URL).rstrip("/")
+        return (self.base_url_override or os.environ.get("IPX_BASE_URL") or self.data.get("base_url") or DEFAULT_BASE_URL).rstrip("/")
 
     @property
     def ollama_url(self) -> str:
