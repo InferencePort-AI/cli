@@ -323,17 +323,23 @@ def raw_request(
     if json is not None:
         body = _json.dumps(json).encode("utf-8")
         hdrs.setdefault("Content-Type", "application/json")
-    req = urllib.request.Request(url, data=body, headers=hdrs, method=method.upper())
+    try:
+        req = urllib.request.Request(url, data=body, headers=hdrs, method=method.upper())
+    except ValueError:
+        raise IpxError(f"Not a valid web address: {url}", "Addresses start with https://. Check IPX_BASE_URL, --base-url and `ipx config list`.") from None
     ctx = ssl_context() if url.lower().startswith("https") else None
     try:
         resp = _opener(ctx, same_origin_redirects=same_origin_redirects).open(req, timeout=timeout)
     except urllib.error.HTTPError as e:
-        payload = e.read() if e.fp else b""
+        try:
+            payload = e.read() if e.fp else b""
+        except (OSError, http.client.HTTPException):
+            payload = b""  # the status alone still makes a useful error
         raise api_error(e.code, payload, {k.lower(): v for k, v in e.headers.items()})
     except urllib.error.URLError as e:
         raise IpxError(f"Could not reach {urllib.parse.urlparse(url).netloc}: {e.reason}",
                        "Check your connection, or set a different endpoint with `ipx config set base_url <url>`.")
-    except (TimeoutError, OSError) as e:
+    except (OSError, http.client.HTTPException) as e:
         raise IpxError(f"Request to {urllib.parse.urlparse(url).netloc} failed: {e}")
     h = {k.lower(): v for k, v in resp.headers.items()}
     if stream:
