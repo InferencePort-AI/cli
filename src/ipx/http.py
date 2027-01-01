@@ -452,12 +452,29 @@ class Transport:
         return written
 
 
+MAX_POLL_FAILURES = 5
+
+
 def poll(fn: Callable[[], Any], *, done: Callable[[Any], bool], interval: float = 4.0, timeout: float = 900.0,
          on_tick: Optional[Callable[[Any], None]] = None) -> Any:
-    """Call fn() until done(result) is true. Raises IpxError on timeout."""
+    """Call fn() until done(result) is true. Raises IpxError on timeout.
+
+    The job is already running (and paid for), so a dropped connection, a rate limit or a server error while checking
+    on it is retried. Only MAX_POLL_FAILURES in a row, or an answer that will not change, ends the wait.
+    """
     start = time.time()
+    failures = 0
     while True:
-        result = fn()
+        try:
+            result = fn()
+        except IpxError as e:
+            failures += 1
+            permanent = isinstance(e, ApiError) and e.status != 429 and e.status < 500
+            if permanent or isinstance(e, NotSignedIn) or failures >= MAX_POLL_FAILURES or time.time() - start > timeout:
+                raise
+            time.sleep(interval)
+            continue
+        failures = 0
         if on_tick:
             on_tick(result)
         if done(result):
