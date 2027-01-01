@@ -291,7 +291,7 @@ def build_group(tier: Tier) -> click.Group:
 
         @group.command("3d", examples=["ipx p2g 3d --image chair.jpg --model tripoSR -o chair.glb",
                                        "ipx p2g 3d --image logo.png --model trellis2 --resolution high"])
-        @click.option("--image", required=True, help="Input image (path or URL).")
+        @click.option("--image", help="Input image (path or URL). Required unless --job is used.")
         @click.option("-m", "--model", type=click.Choice(["tripoSR", "sf3d", "trellis2", "asset-harvester"]), default="tripoSR", show_default=True)
         @click.option("--prompt", help="Text prompt (required for asset-harvester).")
         @click.option("--resolution", type=click.Choice(["low", "medium", "high"]), help="Trellis 2 resolution.")
@@ -302,7 +302,9 @@ def build_group(tier: Tier) -> click.Group:
         def three_d(app: App, image, model, prompt, resolution, output, no_wait, job_id) -> None:
             """Image-to-3D (GLB / Gaussian splat). Early access."""
             app.require_login()
-            if model == "asset-harvester" and not prompt:
+            if not job_id and not image:
+                raise click.UsageError("Missing option '--image'.", ctx=click.get_current_context())
+            if not job_id and model == "asset-harvester" and not prompt:
                 raise IpxError("asset-harvester needs --prompt.")
             if job_id:
                 j = app.api.request("GET", f"/v1/3d/jobs/{job_id}").json() or {}
@@ -322,7 +324,7 @@ def build_group(tier: Tier) -> click.Group:
                                              explicit=output, wait=not no_wait)
             if no_wait:
                 app.out(final, lambda d: (ui.ok(f"3D job queued: [bold]{d.get('job_id')}[/bold]"),
-                                          ui.dim(f"Fetch it later: ipx p2g 3d --image {image} --job {d.get('job_id')}")))
+                                          ui.dim(f"Fetch it later: ipx p2g 3d --job {d.get('job_id')}")))
                 return
             app.out({"files": saved}, lambda _: cloud.report(saved, kind="3D asset", credits=cloud.credits_from(None, final), model=model))
     else:
