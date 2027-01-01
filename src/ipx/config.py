@@ -217,8 +217,18 @@ class Credentials:
     def signed_in(self) -> bool:
         return bool(self.access_token)
 
+    @property
+    def from_env(self) -> bool:
+        """True when IPX_API_KEY or IPX_TOKEN supplies the credential, so the stored login is not in use."""
+        return bool(os.environ.get("IPX_API_KEY") or os.environ.get("IPX_TOKEN"))
+
+    @property
+    def refreshable(self) -> bool:
+        """True when a rejected or expiring token can be replaced using the stored refresh token."""
+        return not self.from_env and bool(self.refresh_token)
+
     def expiring(self, skew: float = 60.0) -> bool:
-        return self.data.get("auth_type") == "jwt" and bool(self.refresh_token) and self.expires_at - skew <= time.time()
+        return not self.from_env and self.data.get("auth_type") == "jwt" and bool(self.refresh_token) and self.expires_at - skew <= time.time()
 
     def store_session(self, session: Dict[str, Any], email: Optional[str] = None) -> None:
         expires_at = session.get("expires_at")

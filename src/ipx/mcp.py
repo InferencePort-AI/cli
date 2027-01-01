@@ -81,7 +81,7 @@ class McpClient:
                 return raw_request("POST", self.url, json=payload, headers=self._headers(), timeout=self.timeout)
             except ApiError as e:
                 # Same recovery as Transport.request: a rejected token gets one refresh and retry.
-                if e.status == 401 and attempt == 0 and t.refresher and t.creds.data.get("refresh_token") and t.refresher(t.cfg, t.creds):
+                if e.status == 401 and attempt == 0 and t.refresher and t.creds.refreshable and t.refresher(t.cfg, t.creds):
                     continue
                 if e.status == 401:
                     e.hint = "Your session expired or the token was rejected. Run `ipx auth login`."
