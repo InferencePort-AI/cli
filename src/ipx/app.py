@@ -23,6 +23,7 @@ class App:
         self.personal = personal
         self._base_url = base_url
         self.cfg = Config()
+        self.cfg.base_url_override = base_url
         self.creds = Credentials()
         self._transport: Optional[Transport] = None
 
