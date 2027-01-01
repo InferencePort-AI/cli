@@ -79,3 +79,20 @@ def test_replace_failure_is_a_clean_error(download, monkeypatch):
     with pytest.raises(IpxError, match="Could not save"):
         download([b"abc"], "3")
     assert not download.dest.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
+def test_replaced_file_keeps_its_permissions(download):
+    download.dest.write_bytes(b"old")
+    download.dest.chmod(0o600)
+    download([b"abc"], "3")
+    assert download.dest.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
+def test_download_writes_through_a_symlink(download, tmp_path):
+    target = tmp_path / "real.mp4"
+    target.write_bytes(b"old")
+    download.dest.symlink_to(target)
+    download([b"abc"], "3")
+    assert download.dest.is_symlink() and target.read_bytes() == b"abc"
