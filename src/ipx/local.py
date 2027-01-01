@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import re
 from typing import Any, Dict, Iterator, List, Optional
 
 from ipx.errors import ApiError, IpxError, LocalUnavailable
@@ -77,6 +80,31 @@ class Ollama:
     def create(self, name: str, **body: Any) -> Iterator[Dict[str, Any]]:
         return self._ndjson("POST", "/api/create", dict(body, model=name, stream=True))
 
+    def add_blob(self, path: str) -> str:
+        """Hand a local file to Ollama (skipped when it already has it) and return its digest."""
+        sha = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for block in iter(lambda: fh.read(1024 * 1024), b""):
+                sha.update(block)
+            digest = f"sha256:{sha.hexdigest()}"
+            try:
+                raw_request("HEAD", f"{self.url}/api/blobs/{digest}", timeout=30)
+                return digest
+            except ApiError as e:
+                if e.status != 404:
+                    raise IpxError(f"Ollama: {e.message}")
+            except IpxError:
+                raise LocalUnavailable("Local Ollama is not running.", INSTALL_HINT)
+            size = fh.tell()
+            fh.seek(0)
+            # Streamed from disk: models are often larger than memory.
+            try:
+                raw_request("POST", f"{self.url}/api/blobs/{digest}", data=fh, timeout=3600,
+                            headers={"Content-Type": "application/octet-stream", "Content-Length": str(size)})
+            except ApiError as e:
+                raise IpxError(f"Ollama could not store the model file: {e.message}")
+        return digest
+
     def chat(self, model: str, messages: List[Dict[str, Any]], **options: Any) -> Iterator[Dict[str, Any]]:
         body: Dict[str, Any] = {"model": model, "messages": messages, "stream": True}
         if options:
@@ -88,3 +116,82 @@ class Ollama:
         if system:
             body["system"] = system
         return self._ndjson("POST", "/api/generate", body)
+
+
+# --------------------------------------------------------------------------- Modelfiles
+
+_INSTRUCTION = re.compile(r"(FROM|SYSTEM|TEMPLATE|LICENSE|PARAMETER|MESSAGE|RENDERER|PARSER|REQUIRES|ADAPTER|DRAFT|CAPABILITY)\s+(.*)", re.I | re.S)
+
+
+def _instructions(text: str) -> Iterator[List[str]]:
+    """Yield [KEYWORD, value] pairs, joining values quoted over several lines with triple quotes."""
+    lines = iter(text.splitlines())
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        m = _INSTRUCTION.match(line.strip())
+        if not m:
+            raise IpxError(f"Unknown line in the Modelfile: {line.strip()[:80]}")
+        value = m.group(2)
+        head, quote, rest = value.partition('"""')
+        if quote:
+            while '"""' not in rest:
+                try:
+                    rest += "\n" + next(lines)
+                except StopIteration:
+                    raise IpxError('The Modelfile has a """ that is never closed.') from None
+            value = head + rest.rpartition('"""')[0]
+        elif len(value) > 1 and value[0] == value[-1] == '"':
+            value = value[1:-1]
+        yield [m.group(1).upper(), value]
+
+
+def _param(value: str) -> Any:
+    for cast in (int, float):
+        try:
+            return cast(value)
+        except ValueError:
+            pass
+    return {"true": True, "false": False}.get(value.lower(), value)
+
+
+def parse_modelfile(text: str) -> Dict[str, Any]:
+    """Translate a Modelfile into the fields of Ollama's ``/api/create`` (which no longer accepts the file itself)."""
+    out: Dict[str, Any] = {}
+    params: Dict[str, Any] = {}
+    for keyword, value in _instructions(text):
+        if keyword in ("FROM", "SYSTEM", "TEMPLATE", "RENDERER", "PARSER"):
+            out[keyword.lower()] = value
+        elif keyword == "REQUIRES":
+            out["requires"] = value.lstrip("v")
+        elif keyword == "LICENSE":
+            out.setdefault("license", []).append(value)
+        elif keyword == "MESSAGE":
+            role, _, content = value.partition(" ")
+            out.setdefault("messages", []).append({"role": role, "content": content.strip()})
+        elif keyword == "PARAMETER":
+            name, _, raw = value.partition(" ")
+            raw = raw.strip()
+            if len(raw) > 1 and raw[0] == raw[-1] == '"':
+                raw = raw[1:-1]
+            if name == "stop":  # the one parameter that may be repeated
+                params.setdefault("stop", []).append(raw)
+            else:
+                params[name] = _param(raw)
+        else:
+            raise IpxError(f"{keyword} is not supported by `ipx model create`.", "Use `ollama create` for this Modelfile.")
+    if not out.get("from"):
+        raise IpxError("The Modelfile has no FROM line.", "Start it with `FROM <model or path to a .gguf file>`.")
+    if params:
+        out["parameters"] = params
+    return out
+
+
+def local_model_file(source: str, folder: str) -> Optional[str]:
+    """The path FROM points at when it is a file on this machine (relative to the Modelfile), else None."""
+    path = os.path.join(folder, os.path.expanduser(source))
+    if os.path.isfile(path):
+        return path
+    if source.lower().endswith(".gguf") or source.startswith((".", "/", "~")):
+        raise IpxError(f"The Modelfile's FROM points to {source}, which is not a file.")
+    return None

@@ -311,7 +311,7 @@ def raw_request(
     url: str,
     *,
     json: Any = None,
-    data: Optional[bytes] = None,
+    data: Optional[Union[bytes, BinaryIO]] = None,
     headers: Optional[Dict[str, str]] = None,
     timeout: float = 60.0,
     stream: bool = False,
