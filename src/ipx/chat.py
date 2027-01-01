@@ -49,6 +49,11 @@ class Totals:
         self.tokens += int(u.get("tokens") or 0)
 
 
+def _merge_usage(info: Dict[str, Any], usage: Dict[str, Any]) -> None:
+    """Fold one usage report into the turn. Later reports win, but never erase a value with an empty one."""
+    info.update({k: v for k, v in usage.items() if v is not None or k not in info})
+
+
 def _stream_turn(backend: Backend, messages: List[Dict[str, Any]], model: Optional[str], totals: Totals,
                  live_render: bool = True) -> Tuple[str, Dict[str, Any]]:
     """Run one assistant turn, appending output without redrawing terminal history."""
@@ -77,8 +82,7 @@ def _stream_turn(backend: Backend, messages: List[Dict[str, Any]], model: Option
                     elif kind == "meta":
                         info.update(payload)
                     elif kind == "usage":
-                        info.update(payload)
-                        totals.add(payload)
+                        _merge_usage(info, payload)
             except KeyboardInterrupt:
                 info["interrupted"] = True
             except IpxError as e:
@@ -87,6 +91,7 @@ def _stream_turn(backend: Backend, messages: List[Dict[str, Any]], model: Option
                 info["error"] = e
     finally:
         try:
+            totals.add(info)
             if last_output and not last_output.endswith("\n"):
                 ui.console.print()
         finally:
@@ -248,7 +253,8 @@ def one_shot(*, backend: Backend, prompt: str, model: Optional[str], system: Opt
     if system:
         messages.append({"role": "system", "content": system})
     messages.append({"role": "user", "content": prompt})
-    out, info, totals = [], {}, Totals()
+    out: List[str] = []
+    info: Dict[str, Any] = {}
     start = time.time()
     for kind, payload in backend(messages, model):
         if kind == "text":
@@ -259,8 +265,7 @@ def one_shot(*, backend: Backend, prompt: str, model: Optional[str], system: Opt
         elif kind == "meta":
             info.update(payload)
         elif kind == "usage":
-            info.update(payload)
-            totals.add(payload)
+            _merge_usage(info, payload)
     text = "".join(out)
     if as_json:
         ui.emit_json({"text": text, "model": info.get("model_name") or model, "usage": info})
@@ -275,6 +280,15 @@ def one_shot(*, backend: Backend, prompt: str, model: Optional[str], system: Opt
         _footer(info, model, to=ui.err)
 
 
+def _payg_usage(u: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "credits": u.get("payg_credits_charged"),
+        "tokens": u.get("payg_total_tokens"),
+        "input_tokens": u.get("payg_input_tokens"),
+        "output_tokens": u.get("payg_output_tokens"),
+    }
+
+
 def parse_openai_sse(stream) -> Iterator[Event]:
     """Translate an OpenAI-style (plus InferencePort extras) SSE stream into chat events."""
     for event, data in stream.iter_sse():
@@ -283,12 +297,7 @@ def parse_openai_sse(stream) -> Iterator[Event]:
                 u = json.loads(data)
             except ValueError:
                 continue
-            yield "usage", {
-                "credits": u.get("payg_credits_charged"),
-                "tokens": u.get("payg_total_tokens"),
-                "input_tokens": u.get("payg_input_tokens"),
-                "output_tokens": u.get("payg_output_tokens"),
-            }
+            yield "usage", _payg_usage(u)
             continue
         if data.strip() == "[DONE]":
             break
@@ -301,6 +310,10 @@ def parse_openai_sse(stream) -> Iterator[Event]:
         if obj.get("error"):
             err = obj["error"]
             raise IpxError(err if isinstance(err, str) else err.get("message", "The model returned an error."))
+        if isinstance(obj.get("payg_usage"), dict):
+            # The API reports the charge as a data chunk right before [DONE].
+            yield "usage", _payg_usage(obj["payg_usage"])
+            continue
         rm = obj.get("router_metadata")
         if isinstance(rm, dict):
             yield "meta", {"model_name": rm.get("model_name")}
