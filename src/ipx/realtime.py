@@ -299,7 +299,7 @@ def open_session(app: App, model: str, session_update: Optional[Dict[str, Any]])
             break
         except ApiError as e:
             refresher = app.api.refresher
-            if e.status == 401 and attempt == 0 and refresher and app.creds.data.get("refresh_token") and refresher(app.cfg, app.creds):
+            if e.status == 401 and attempt == 0 and refresher and app.creds.refreshable and refresher(app.cfg, app.creds):
                 continue
             if e.status == 401:
                 e.hint = "Your session expired or the token was rejected. Run `ipx auth login`."

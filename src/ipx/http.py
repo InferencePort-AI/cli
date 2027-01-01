@@ -391,7 +391,7 @@ class Transport:
                 return raw_request(method, url, json=json, data=data, headers=self._headers(auth, org, hdrs),
                                    timeout=timeout, stream=stream, same_origin_redirects=same_origin_redirects)
             except ApiError as e:
-                if e.status == 401 and attempt == 0 and auth and self.refresher and self.creds.data.get("refresh_token"):
+                if e.status == 401 and attempt == 0 and auth and self.refresher and self.creds.refreshable:
                     if self.refresher(self.cfg, self.creds):
                         continue
                 if e.status == 401 and auth:
