@@ -7,6 +7,7 @@ import json as _json
 import mimetypes
 import os
 import ssl
+import stat
 import tempfile
 import time
 import urllib.error
@@ -311,7 +312,7 @@ def raw_request(
     url: str,
     *,
     json: Any = None,
-    data: Optional[bytes] = None,
+    data: Optional[Union[bytes, BinaryIO]] = None,
     headers: Optional[Dict[str, str]] = None,
     timeout: float = 60.0,
     stream: bool = False,
@@ -341,6 +342,12 @@ def raw_request(
                        "Check your connection, or set a different endpoint with `ipx config set base_url <url>`.")
     except (OSError, http.client.HTTPException) as e:
         raise IpxError(f"Request to {urllib.parse.urlparse(url).netloc} failed: {e}")
+    except ValueError as e:  # http.client checks the host name and the headers only when it connects
+        if isinstance(e, UnicodeError) and getattr(e, "encoding", "idna") == "idna":  # no encoding before Python 3.13
+            raise IpxError(f"Not a valid web address: {url}", "Check IPX_BASE_URL, --base-url and `ipx config list`.") from None
+        # Do not quote the value: it is usually the access token.
+        raise IpxError("Your API key or organization name contains characters that cannot be sent.",
+                       "Copy it again without extra characters, or run `ipx auth login`.") from None
     h = {k.lower(): v for k, v in resp.headers.items()}
     if stream:
         return StreamResponse(resp, resp.status, h)
@@ -473,6 +480,7 @@ class Transport:
             total = int(advertised) if advertised.isdigit() else None
             written = 0
             tmp = None
+            dest = os.path.realpath(dest)  # write through a symlink instead of replacing it
             try:
                 # A temporary sibling: a failed download must never destroy the file that is already there.
                 fd, tmp = tempfile.mkstemp(prefix=".ipx-", suffix=".part", dir=os.path.dirname(os.path.abspath(dest)))
@@ -484,10 +492,14 @@ class Transport:
                         prog.update(task, advance=len(chunk))
                 if total is not None and written != total:
                     raise IpxError(f"The download ended after {written} of {total} bytes.", "Run the command again to retry.")
-                if os.name != "nt":
-                    umask = os.umask(0)
-                    os.umask(umask)
-                    os.chmod(tmp, 0o666 & ~umask)  # mkstemp files are private; generated media is an ordinary file
+                if os.name != "nt":  # mkstemp files are private: keep the old file's mode, or use an ordinary one
+                    if os.path.exists(dest):
+                        mode = stat.S_IMODE(os.stat(dest).st_mode)
+                    else:
+                        umask = os.umask(0)
+                        os.umask(umask)
+                        mode = 0o666 & ~umask
+                    os.chmod(tmp, mode)
                 replace_file(tmp, dest)
                 tmp = None
             except OSError as e:
