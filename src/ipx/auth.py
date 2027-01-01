@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import secrets
 import threading
 import time
@@ -159,6 +160,8 @@ def parse_callback(text: str) -> Dict[str, Any]:
             session["expires_at"] = float(params["expires_at"])
         elif params.get("expires_in"):
             session["expires_at"] = time.time() + float(params["expires_in"])
+        if not math.isfinite(session.get("expires_at", 0)):
+            raise ValueError
     except ValueError:
         raise IpxError("The pasted address is damaged: its expiry is not a number.",
                        "Copy the full address from the browser's address bar again.") from None
@@ -212,14 +215,18 @@ def browser_login(cfg: Config, build_url, *, timeout: float = 300.0, open_browse
             ok = urllib.parse.urlparse(self.path).path == "/token" and q.get("n", [""])[0] == nonce
             length = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(length).decode("utf-8", "replace") if length else ""
-            self.send_response(200 if ok else 403)
-            self.end_headers()
             if ok:
                 try:
                     result["session"] = parse_callback(raw)
                 except IpxError as e:
                     result["error"] = e
-                done.set()
+            # The page says "signed in" only for a 2xx answer.
+            try:
+                self.send_response(403 if not ok else 400 if "error" in result else 200)
+                self.end_headers()
+            finally:
+                if ok:
+                    done.set()
 
     server = HTTPServer(("127.0.0.1", 0), Handler)
     port = server.server_address[1]
