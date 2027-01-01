@@ -22,6 +22,9 @@ from ipx.errors import ApiError, IpxError, NotSignedIn
 ORG_HEADER = "X-InferencePort-Org"
 USER_AGENT = f"ipx-cli/{__version__}"
 
+# Far above any real event (inline images are a few MB); stops a broken stream from filling memory.
+MAX_SSE_EVENT = 64 * 1024 * 1024
+
 _SSL: Optional[ssl.SSLContext] = None
 
 
@@ -148,20 +151,53 @@ class StreamResponse:
         if buf:
             yield buf.decode("utf-8", "replace")
 
+    def _sse_lines(self) -> Iterator[str]:
+        """Lines of an event stream, which may end in LF, CRLF or a bare CR (even split across chunks)."""
+        buf = bytearray()
+        skip_lf = False
+        first = True
+        while True:
+            chunk = self._read(8192)
+            if not chunk:
+                break
+            if skip_lf and chunk[:1] == b"\n":  # the second half of a CRLF
+                chunk = chunk[1:]
+            skip_lf = chunk.endswith(b"\r")
+            pieces = chunk.replace(b"\r\n", b"\n").replace(b"\r", b"\n").split(b"\n")
+            for piece in pieces[:-1]:
+                buf += piece
+                line = buf.decode("utf-8", "replace")
+                buf.clear()
+                yield line[1:] if first and line.startswith("\ufeff") else line
+                first = False
+            buf += pieces[-1]
+            if len(buf) > MAX_SSE_EVENT:
+                raise IpxError("The server sent an event that is too large to read.")
+        if buf:
+            yield buf.decode("utf-8", "replace")
+
     def iter_sse(self) -> Iterator[Tuple[str, str]]:
-        """Yield (event, data) pairs from a text/event-stream body."""
-        event, data = "message", []
-        for line in self.iter_lines():
+        """Yield (event, data) pairs from a text/event-stream body.
+
+        An event left unterminated at the end of the stream is still delivered: some servers omit the last blank line.
+        """
+        event, data, size = "message", [], 0
+        for line in self._sse_lines():
             if line == "":
                 if data:
                     yield event, "\n".join(data)
-                event, data = "message", []
-            elif line.startswith(":"):
+                event, data, size = "message", [], 0
                 continue
-            elif line.startswith("event:"):
-                event = line[6:].strip()
-            elif line.startswith("data:"):
-                data.append(line[5:].lstrip(" "))
+            field, _, value = line.partition(":")
+            if value.startswith(" "):
+                value = value[1:]
+            if field == "event":
+                event = value.strip() or "message"
+            elif field == "data":
+                size += len(value)
+                if size > MAX_SSE_EVENT:
+                    raise IpxError("The server sent an event that is too large to read.")
+                data.append(value)
         if data:
             yield event, "\n".join(data)
 
