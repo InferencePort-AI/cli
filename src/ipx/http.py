@@ -342,7 +342,7 @@ def raw_request(
     except (OSError, http.client.HTTPException) as e:
         raise IpxError(f"Request to {urllib.parse.urlparse(url).netloc} failed: {e}")
     except ValueError as e:  # http.client checks the host name and the headers only when it connects
-        if getattr(e, "encoding", "") == "idna":
+        if isinstance(e, UnicodeError) and getattr(e, "encoding", "idna") == "idna":  # no encoding before Python 3.13
             raise IpxError(f"Not a valid web address: {url}", "Check IPX_BASE_URL, --base-url and `ipx config list`.") from None
         # Do not quote the value: it is usually the access token.
         raise IpxError("Your API key or organization name contains characters that cannot be sent.",
