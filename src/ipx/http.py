@@ -7,6 +7,7 @@ import json as _json
 import mimetypes
 import os
 import ssl
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -15,7 +16,7 @@ import uuid
 from typing import Any, BinaryIO, Callable, Dict, Iterator, List, Optional, Tuple, Union
 
 from ipx import __version__
-from ipx.config import CONSOLE_URL, Config, Credentials
+from ipx.config import CONSOLE_URL, Config, Credentials, replace_file
 from ipx.errors import ApiError, IpxError, NotSignedIn
 
 ORG_HEADER = "X-InferencePort-Org"
@@ -418,17 +419,36 @@ class Transport:
         """Stream a (possibly absolute) URL to disk and return bytes written."""
         from ipx import ui
 
-        s = self.request("GET", url, stream=True, auth=auth, headers={"Accept": "*/*"}, timeout=600)
-        total = int(s.headers.get("content-length") or 0) or None
-        written = 0
-        with ui.download_progress() as prog:
-            task = prog.add_task(label, total=total)
-            with open(dest, "wb") as fh:
-                for chunk in s.iter_bytes():
-                    fh.write(chunk)
-                    written += len(chunk)
-                    prog.update(task, advance=len(chunk))
-        s.close()
+        with self.request("GET", url, stream=True, auth=auth, headers={"Accept": "*/*"}, timeout=600) as s:
+            advertised = (s.headers.get("content-length") or "").strip()
+            total = int(advertised) if advertised.isdigit() else None
+            written = 0
+            tmp = None
+            try:
+                # A temporary sibling: a failed download must never destroy the file that is already there.
+                fd, tmp = tempfile.mkstemp(prefix=".ipx-", suffix=".part", dir=os.path.dirname(os.path.abspath(dest)))
+                with os.fdopen(fd, "wb") as fh, ui.download_progress() as prog:
+                    task = prog.add_task(label, total=total)
+                    for chunk in s.iter_bytes():
+                        fh.write(chunk)
+                        written += len(chunk)
+                        prog.update(task, advance=len(chunk))
+                if total is not None and written != total:
+                    raise IpxError(f"The download ended after {written} of {total} bytes.", "Run the command again to retry.")
+                if os.name != "nt":
+                    umask = os.umask(0)
+                    os.umask(umask)
+                    os.chmod(tmp, 0o666 & ~umask)  # mkstemp files are private; generated media is an ordinary file
+                replace_file(tmp, dest)
+                tmp = None
+            except OSError as e:
+                raise IpxError(f"Could not save {dest}: {e}") from e
+            finally:
+                if tmp is not None:
+                    try:
+                        os.unlink(tmp)
+                    except OSError:
+                        pass
         return written
 
 
