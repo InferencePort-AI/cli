@@ -154,10 +154,14 @@ def parse_callback(text: str) -> Dict[str, Any]:
         "access_token": params["access_token"],
         "refresh_token": params.get("refresh_token"),
     }
-    if params.get("expires_at"):
-        session["expires_at"] = float(params["expires_at"])
-    elif params.get("expires_in"):
-        session["expires_at"] = time.time() + float(params["expires_in"])
+    try:
+        if params.get("expires_at"):
+            session["expires_at"] = float(params["expires_at"])
+        elif params.get("expires_in"):
+            session["expires_at"] = time.time() + float(params["expires_in"])
+    except ValueError:
+        raise IpxError("The pasted address is damaged: its expiry is not a number.",
+                       "Copy the full address from the browser's address bar again.") from None
     return session
 
 
