@@ -15,7 +15,7 @@ from ipx.app import App, pass_app
 from ipx.clickx import IpxGroup
 from ipx.commands.model_aliases import group as workspace_aliases
 from ipx.errors import IpxError
-from ipx.local import Ollama
+from ipx.local import Ollama, local_model_file, parse_modelfile
 
 
 def _clip(s: str, n: int) -> str:
@@ -172,17 +172,27 @@ def copy(app: App, source: str, destination: str) -> None:
 def create(app: App, name: str, modelfile: str) -> None:
     """Create a model from a Modelfile."""
     policy.assert_import(app)
-    content = open(modelfile, "r", encoding="utf-8").read()
-    _create(app, name, modelfile=content)
+    with open(modelfile, "r", encoding="utf-8") as fh:
+        body = parse_modelfile(fh.read())
+    source = local_model_file(body["from"], os.path.dirname(os.path.abspath(modelfile)))
+    if source:
+        del body["from"]
+    _create(app, name, source, **body)
 
 
-def _create(app: App, name: str, **body: Any) -> None:
+def _create(app: App, name: str, source: Optional[str] = None, **body: Any) -> None:
+    """Create a model; ``source`` is a local GGUF file to build it from."""
     last = ""
+    oll = client(app)
     with ui.status("Creating model…") as st:
-        for ev in client(app).create(name, **body):
+        if source:
+            body["files"] = {os.path.basename(source): oll.add_blob(source)}
+        for ev in oll.create(name, **body):
             last = str(ev.get("status", ""))
             if st:
                 st.update(f"[accent]{last}[/accent]")
+    if last != "success":
+        raise IpxError(f"Ollama stopped before {name} was created.", "Check that it is still running, then try again.")
     app.out({"model": name, "status": last}, lambda _: ui.ok(f"Created [bold]{name}[/bold] [muted]({last})[/muted]"))
 
 
@@ -221,12 +231,8 @@ def import_() -> None:
 def import_gguf(app: App, path: str, name: str, system: Optional[str], template: Optional[str]) -> None:
     """Import a local .gguf file as a model."""
     policy.assert_import(app)
-    lines = [f'FROM {os.path.abspath(path)}']
-    if template:
-        lines.append(f'TEMPLATE """{template}"""')
-    if system:
-        lines.append(f'SYSTEM """{system}"""')
-    _create(app, name, modelfile="\n".join(lines))
+    body = {k: v for k, v in (("template", template), ("system", system)) if v}
+    _create(app, name, path, **body)
 
 
 @import_.command("hf", examples=["ipx model import hf bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M"])

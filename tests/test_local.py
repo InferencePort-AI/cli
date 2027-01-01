@@ -1,5 +1,5 @@
+import hashlib
 import json
-import os
 
 import pytest
 from conftest import sign_in
@@ -59,13 +59,53 @@ def test_ollama_down_is_friendly(home, monkeypatch):
     assert "ollama.com" in e.value.hint
 
 
-def test_import_gguf_builds_modelfile(ipx, tmp_path):
+def test_import_gguf_uploads_the_file(ipx, tmp_path):
+    data = b"GGUF" + b"0" * 100
+    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    ipx.ollama.route("POST", f"/api/blobs/{digest}", status=201, body=b"")
+    ipx.ollama.route("POST", "/api/create", body=ndjson({"status": "success"}))
+    g = tmp_path / "m.gguf"
+    g.write_bytes(data)
+    r = ipx("model", "import", "gguf", str(g), "--name", "mine", "--system", "Be brief.")
+    assert r.exit_code == 0, r.output
+    assert ipx.ollama.last(f"/api/blobs/{digest}")["raw"] == data
+    assert ipx.ollama.last("/api/create")["json"] == {
+        "model": "mine", "stream": True, "files": {"m.gguf": digest}, "system": "Be brief."}
+
+
+def test_import_gguf_skips_a_file_ollama_already_has(ipx, tmp_path):
+    digest = "sha256:" + hashlib.sha256(b"GGUF").hexdigest()
+    ipx.ollama.route("HEAD", f"/api/blobs/{digest}", body=b"")
     ipx.ollama.route("POST", "/api/create", body=ndjson({"status": "success"}))
     g = tmp_path / "m.gguf"
     g.write_bytes(b"GGUF")
-    ipx("model", "import", "gguf", str(g), "--name", "mine", "--system", "Be brief.")
-    body = ipx.ollama.last("/api/create")["json"]
-    assert body["model"] == "mine" and f"FROM {os.path.abspath(g)}" in body["modelfile"] and 'SYSTEM """Be brief."""' in body["modelfile"]
+    assert ipx("model", "import", "gguf", str(g), "--name", "mine").exit_code == 0
+    assert ipx.ollama.last(f"/api/blobs/{digest}")["method"] == "HEAD"
+
+
+def test_create_sends_modelfile_fields(ipx, tmp_path):
+    ipx.ollama.route("POST", "/api/create", body=ndjson({"status": "success"}))
+    f = tmp_path / "Modelfile"
+    f.write_text('# mine\nFROM llama3.2\nPARAMETER temperature 0.5\nPARAMETER num_ctx 4096\n'
+                 'PARAMETER stop "<|a|>"\nPARAMETER stop "<|b|>"\n'
+                 'SYSTEM """You are brief.\n  Keep "quotes".\n"""\nMESSAGE user Hi there\nRENDERER qwen3\nREQUIRES v0.14.0\n', encoding="utf-8")
+    r = ipx("model", "create", "me", "-f", str(f))
+    assert r.exit_code == 0, r.output
+    assert ipx.ollama.last("/api/create")["json"] == {
+        "model": "me", "stream": True, "from": "llama3.2", "system": 'You are brief.\n  Keep "quotes".\n',
+        "parameters": {"temperature": 0.5, "num_ctx": 4096, "stop": ["<|a|>", "<|b|>"]},
+        "messages": [{"role": "user", "content": "Hi there"}], "renderer": "qwen3", "requires": "0.14.0"}
+
+
+@pytest.mark.parametrize("text,message", [
+    ("SYSTEM hi\n", "no FROM"), ('FROM a\nSYSTEM """x\n', "never closed"),
+    ("FROM ./missing.gguf\n", "not a file"), ("FROM a\nBOGUS x\n", "Unknown line"),
+    ("FROM a\nADAPTER ./x\n", "not supported")])
+def test_create_explains_a_bad_modelfile(ipx, tmp_path, text, message):
+    f = tmp_path / "Modelfile"
+    f.write_text(text, encoding="utf-8")
+    with pytest.raises(IpxError, match=message):
+        ipx("model", "create", "me", "-f", str(f))
 
 
 def test_import_hf_pulls_hf_ref(ipx):
@@ -134,3 +174,11 @@ def test_no_policy_without_context(ipx):
     ipx.ollama.route("POST", "/api/pull", body=ndjson({"status": "success"}))
     ipx("model", "pull", "anything")
     assert not any(c["path"] == "/v1/orgs/me/desktop-policy" for c in ipx.fake.calls)
+
+
+def test_create_fails_when_ollama_stops_halfway(ipx, tmp_path):
+    ipx.ollama.route("POST", "/api/create", body=ndjson({"status": "writing manifest"}))
+    f = tmp_path / "Modelfile"
+    f.write_text("FROM llama3.2\n", encoding="utf-8")
+    with pytest.raises(IpxError, match="stopped before"):
+        ipx("model", "create", "me", "-f", str(f))
