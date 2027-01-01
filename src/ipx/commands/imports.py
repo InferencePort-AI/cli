@@ -192,7 +192,9 @@ def rm(app: App, target: str) -> None:
         raise IpxError(f"{len(hits)} imports match “{target}”.", "Use the exact URL, or pass --yes to remove all of them.")
     for i in hits:
         Path(i["_file"]).unlink(missing_ok=True)
-        ui.ok(f"Removed [bold]{i.get('title')}[/bold]")
+        if not app.json:
+            ui.ok(f"Removed [bold]{i.get('title')}[/bold]")
+    app.out({"removed": [i.get("title") for i in hits]})
 
 
 COMMANDS = [group]

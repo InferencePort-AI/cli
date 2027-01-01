@@ -163,7 +163,8 @@ def build_group(tier: Tier) -> click.Group:
             app.out(job, lambda d: (ui.ok(f"Video job queued: [bold]{d.get('id')}[/bold]"),
                                     ui.dim(f"Check it with `ipx {cmd} video --status {d.get('id')}`")))
             return
-        ui.info(f"Job [bold]{job.get('id')}[/bold] queued. This can take a few minutes — Ctrl+C to stop waiting (the job keeps running).")
+        if not app.json:
+            ui.info(f"Job [bold]{job.get('id')}[/bold] queued. This can take a few minutes — Ctrl+C to stop waiting (the job keeps running).")
         final = cloud.wait_video(app, tier, job)
         dest = cloud.out_path(app, "video", output, ".mp4")
         cloud.download_video(app, tier, job["id"], dest)
@@ -275,9 +276,10 @@ def build_group(tier: Tier) -> click.Group:
         if output:
             with open(output, "w", encoding="utf-8") as fh:
                 fh.write(text)
-            ui.ok(f"Saved transcript → [bold]{output}[/bold]")
-        elif app.json:
+        if app.json:
             ui.emit_json(body)
+        elif output:
+            ui.ok(f"Saved transcript → [bold]{output}[/bold]")
         else:
             sys.stdout.write(text + "\n")
 
